@@ -86,11 +86,11 @@ class FyersProvider(MarketDataProvider):
 
     @classmethod
     def from_env(cls) -> "FyersProvider":
+        token = load_token()  # first, so a missing login says "run fyers_login"
         try:
             from fyers_apiv3 import fyersModel
         except ImportError as e:
             raise ProviderError("pip install fyers-apiv3 to use DATA_PROVIDER=fyers") from e
-        token = load_token()
         app_id = os.getenv("FYERS_APP_ID") or token.get("app_id")
         if not app_id:
             raise ProviderError("Set FYERS_APP_ID in .env")
