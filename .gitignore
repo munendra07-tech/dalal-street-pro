@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 node_modules/
 dist/
+.fyers_token.json
+fyersApi.log
+fyersRequests.log
+.pytest_cache/

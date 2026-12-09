@@ -11,7 +11,7 @@ the API layer).
 """
 
 import logging
-import yfinance as yf
+from app.providers import get_provider, normalize_symbol
 
 from app.ml.features import prepare_training_data
 from app.ml.ensemble import ensemble_prediction
@@ -37,9 +37,9 @@ def run_ai_prediction(ticker: str, period: str = "5y") -> dict:
     batch job) can decide how to handle it without inspecting exception
     internals.
     """
-    ticker = ticker.upper()
+    ticker = normalize_symbol(ticker)
 
-    df = yf.Ticker(ticker).history(period=period, auto_adjust=False)
+    df = get_provider().get_history_period(ticker, period)
     if df is None or df.empty:
         raise PredictionError(f"No market data found for {ticker}")
 
@@ -75,7 +75,7 @@ def run_ai_prediction(ticker: str, period: str = "5y") -> dict:
 
     return {
         "ticker": ticker,
-        "source": "Yahoo Finance",
+        "source": get_provider().name,
         "current_price": round(current_price, 2),
         "prediction": prediction["direction"],
         "signal": prediction["signal"],

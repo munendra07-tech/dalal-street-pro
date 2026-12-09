@@ -1,260 +1,154 @@
-"""
-Scheduled market-data synchronization jobs.
+"""Scheduled market-data jobs.
 
-These jobs use Yahoo Finance directly and persist data through the
-existing application database layer.
+They ask the active data provider (DATA_PROVIDER) for prices and store them in
+the tables the rest of the app reads: stocks (latest quote) and price_history
+(daily bars). Each run is recorded in data_sync_log.
 """
+from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
-import yfinance as yf
+import pandas as pd
 
-from app.database import query
+from app.database import query, query_many
+from app.providers import get_provider
+from app.providers.base import now_ist
 
 logger = logging.getLogger(__name__)
 
+UPSERT_BAR = """
+    INSERT INTO price_history (stock_id, open_price, high_price, low_price, close_price, volume, recorded_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (stock_id, recorded_at) DO UPDATE SET
+        open_price = EXCLUDED.open_price,
+        high_price = EXCLUDED.high_price,
+        low_price = EXCLUDED.low_price,
+        close_price = EXCLUDED.close_price,
+        volume = EXCLUDED.volume
+"""
 
-def _get_active_stocks():
-    """Return all active stocks that have a Yahoo Finance ticker."""
+
+def _active_stocks() -> list[dict]:
+    return query("SELECT stock_id, ticker FROM stocks WHERE active = TRUE ORDER BY stock_id", fetch=True) or []
+
+
+def _log_start(job: str) -> int | None:
+    try:
+        return query("INSERT INTO data_sync_log (job_name) VALUES (%s)", (job,), return_lastrowid=True)
+    except RuntimeError:
+        return None  # logging must never stop the job
+
+
+def _log_end(sync_id: int | None, ok: int, failed: int, error: str | None = None) -> None:
+    if sync_id is None:
+        return
+    status = "SUCCESS" if failed == 0 else ("PARTIAL" if ok else "FAILED")
+    try:
+        query(
+            "UPDATE data_sync_log SET completed_at = app_now(), status = %s, records_processed = %s, "
+            "records_failed = %s, error_message = %s WHERE sync_id = %s",
+            (status, ok, failed, error, sync_id),
+        )
+    except RuntimeError:
+        pass
+
+
+def bar_rows(stock_id: int, df: pd.DataFrame) -> list[tuple]:
+    return [
+        (
+            stock_id,
+            round(float(r.Open), 2),
+            round(float(r.High), 2),
+            round(float(r.Low), 2),
+            round(float(r.Close), 2),
+            int(r.Volume),
+            idx.date(),
+        )
+        for idx, r in df.iterrows()
+        if pd.notna(r.Close)
+    ]
+
+
+def store_history(stock_id: int, ticker: str, start, end=None) -> int:
+    df = get_provider().get_history(ticker, start, end)
+    return query_many(UPSERT_BAR, bar_rows(stock_id, df)) if not df.empty else 0
+
+
+def update_stock_quotes() -> dict:
+    """Write the latest quote of every active stock into the stocks table."""
+    stocks = _active_stocks()
+    sync_id = _log_start("update_stock_quotes")
+    try:
+        quotes = get_provider().get_quotes([s["ticker"] for s in stocks])
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Quote update failed")
+        _log_end(sync_id, 0, len(stocks), str(e)[:500])
+        return {"success": 0, "failed": len(stocks), "stocks": len(stocks)}
+
+    rows = [
+        (q.price, q.prev_close, q.high, q.low, q.volume, s["stock_id"])
+        for s in stocks
+        if (q := quotes.get(s["ticker"]))
+    ]
+    query_many(
+        "UPDATE stocks SET current_price = %s, prev_close = %s, day_high = %s, day_low = %s, volume = %s "
+        "WHERE stock_id = %s",
+        rows,
+    )
+    failed = len(stocks) - len(rows)
+    _log_end(sync_id, len(rows), failed)
+    logger.info("Stock quote update completed: success=%s failed=%s", len(rows), failed)
+    return {"success": len(rows), "failed": failed, "stocks": len(stocks)}
+
+
+def sync_recent_prices() -> dict:
+    """Upsert the last week of daily bars, including today's bar while the market is open."""
+    return _sync_bars("sync_recent_prices", days=7)
+
+
+def sync_daily_prices(years: int = 5) -> dict:
+    """Upsert several years of daily bars and refresh 52-week highs and lows."""
+    result = _sync_bars("sync_daily_prices", days=365 * years + 2)
+    refresh_52_week_range()
+    return result
+
+
+def _sync_bars(job: str, days: int) -> dict:
+    stocks = _active_stocks()
+    sync_id = _log_start(job)
+    start = now_ist().date() - timedelta(days=days)
+    ok = failed = 0
+    last_error = None
+    for s in stocks:
+        try:
+            store_history(s["stock_id"], s["ticker"], start)
+            ok += 1
+        except Exception as e:  # noqa: BLE001
+            failed += 1
+            last_error = f"{s['ticker']}: {e}"
+            logger.exception("%s failed for %s", job, s["ticker"])
+    _log_end(sync_id, ok, failed, last_error[:500] if last_error else None)
+    logger.info("%s completed: success=%s failed=%s", job, ok, failed)
+    return {"success": ok, "failed": failed, "stocks": len(stocks)}
+
+
+def refresh_52_week_range() -> int:
     return query(
         """
-        SELECT stock_id, ticker
-        FROM stocks
-        WHERE active = TRUE
-        ORDER BY stock_id
-        """,
-        fetch=True,
-    ) or []
-
-
-def sync_recent_prices():
-    """
-    Refresh recent market prices for all active stocks.
-
-    This is intentionally lightweight and is suitable for the
-    15-minute scheduler.
-    """
-    stocks = _get_active_stocks()
-
-    success = 0
-    failed = 0
-
-    for stock in stocks:
-        ticker = stock["ticker"]
-
-        try:
-            data = yf.Ticker(ticker).history(
-                period="5d",
-                interval="1d",
-                auto_adjust=False,
-            )
-
-            if data.empty:
-                failed += 1
-                continue
-
-            for index, row in data.iterrows():
-                trade_date = index.date()
-
-                close = row.get("Close")
-                open_price = row.get("Open")
-                high = row.get("High")
-                low = row.get("Low")
-                volume = row.get("Volume")
-
-                if close is None:
-                    continue
-
-                query(
-                    """
-                    INSERT INTO stock_prices
-                    (
-                        stock_id,
-                        price_date,
-                        open_price,
-                        high_price,
-                        low_price,
-                        close_price,
-                        volume
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        open_price = VALUES(open_price),
-                        high_price = VALUES(high_price),
-                        low_price = VALUES(low_price),
-                        close_price = VALUES(close_price),
-                        volume = VALUES(volume)
-                    """,
-                    (
-                        stock["stock_id"],
-                        trade_date,
-                        float(open_price) if open_price is not None else None,
-                        float(high) if high is not None else None,
-                        float(low) if low is not None else None,
-                        float(close),
-                        int(volume) if volume is not None else None,
-                    ),
-                )
-
-            success += 1
-
-        except Exception:
-            failed += 1
-            logger.exception("Recent price sync failed for %s", ticker)
-
-    logger.info(
-        "Recent price sync completed: success=%s failed=%s",
-        success,
-        failed,
+        UPDATE stocks s
+        SET week_52_high = r.hi, week_52_low = r.lo
+        FROM (
+            SELECT stock_id, MAX(high_price) AS hi, MIN(low_price) AS lo
+            FROM price_history
+            WHERE recorded_at >= app_today() - 365
+            GROUP BY stock_id
+        ) r
+        WHERE r.stock_id = s.stock_id
+        """
     )
 
-    return {
-        "success": success,
-        "failed": failed,
-        "stocks": len(stocks),
-    }
 
-
-def sync_daily_prices():
-    """
-    Refresh longer daily history for all active stocks.
-
-    Used by the daily scheduler after market close.
-    """
-    stocks = _get_active_stocks()
-
-    success = 0
-    failed = 0
-
-    for stock in stocks:
-        ticker = stock["ticker"]
-
-        try:
-            data = yf.Ticker(ticker).history(
-                period="5y",
-                interval="1d",
-                auto_adjust=False,
-            )
-
-            if data.empty:
-                failed += 1
-                continue
-
-            for index, row in data.iterrows():
-                close = row.get("Close")
-
-                if close is None:
-                    continue
-
-                query(
-                    """
-                    INSERT INTO stock_prices
-                    (
-                        stock_id,
-                        price_date,
-                        open_price,
-                        high_price,
-                        low_price,
-                        close_price,
-                        volume
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        open_price = VALUES(open_price),
-                        high_price = VALUES(high_price),
-                        low_price = VALUES(low_price),
-                        close_price = VALUES(close_price),
-                        volume = VALUES(volume)
-                    """,
-                    (
-                        stock["stock_id"],
-                        index.date(),
-                        float(row["Open"]),
-                        float(row["High"]),
-                        float(row["Low"]),
-                        float(row["Close"]),
-                        int(row["Volume"]),
-                    ),
-                )
-
-            success += 1
-
-        except Exception:
-            failed += 1
-            logger.exception("Daily price sync failed for %s", ticker)
-
-    logger.info(
-        "Daily price sync completed: success=%s failed=%s",
-        success,
-        failed,
-    )
-
-    return {
-        "success": success,
-        "failed": failed,
-        "stocks": len(stocks),
-    }
-
-
-def update_stock_quotes():
-    """
-    Update the latest quote information for all active stocks.
-    """
-    stocks = _get_active_stocks()
-
-    success = 0
-    failed = 0
-
-    for stock in stocks:
-        ticker = stock["ticker"]
-
-        try:
-            data = yf.Ticker(ticker).history(
-                period="2d",
-                interval="1d",
-                auto_adjust=False,
-            )
-
-            if data.empty:
-                failed += 1
-                continue
-
-            latest = data.iloc[-1]
-
-            close_price = latest.get("Close")
-
-            if close_price is None:
-                failed += 1
-                continue
-
-            query(
-                """
-                UPDATE stocks
-                SET
-                    last_price = %s,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE stock_id = %s
-                """,
-                (
-                    float(close_price),
-                    stock["stock_id"],
-                ),
-            )
-
-            success += 1
-
-        except Exception:
-            failed += 1
-            logger.exception("Quote update failed for %s", ticker)
-
-    logger.info(
-        "Stock quote update completed: success=%s failed=%s",
-        success,
-        failed,
-    )
-
-    return {
-        "success": success,
-        "failed": failed,
-        "stocks": len(stocks),
-    }
+def refresh_market() -> dict:
+    """The frequent job: latest quotes plus this week's bars."""
+    return {"quotes": update_stock_quotes(), "bars": sync_recent_prices()}

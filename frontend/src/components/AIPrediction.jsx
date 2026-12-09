@@ -1,3 +1,4 @@
+import ResearchNotice from "./ResearchNotice";
 import { useState, useEffect, useCallback } from "react";
 import { api } from "../services/api";
 
@@ -5,7 +6,7 @@ import { api } from "../services/api";
 // Detail panel or AI Screener), auto-runs analysis on mount instead of
 // waiting for the user to type a ticker and press Analyze.
 export default function AIPrediction({ initialTicker }) {
-  const [ticker, setTicker] = useState(initialTicker || "RELIANCE.NS");
+  const [ticker, setTicker] = useState(initialTicker || "RELIANCE");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -42,10 +43,11 @@ export default function AIPrediction({ initialTicker }) {
 
   return (
     <section className="ai-card">
+      <ResearchNotice />
 
       <div className="ai-header">
         <div>
-          <h2>🤖 AI Stock Intelligence</h2>
+          <h2>🤖 AI Stock Intelligence (research demo)</h2>
           <p>
             Multi-model market prediction powered by
             Random Forest, XGBoost and Logistic Regression.
@@ -56,7 +58,7 @@ export default function AIPrediction({ initialTicker }) {
           <input
             value={ticker}
             onChange={e => setTicker(e.target.value)}
-            placeholder="RELIANCE.NS"
+            placeholder="RELIANCE"
           />
 
           <button
@@ -85,7 +87,7 @@ export default function AIPrediction({ initialTicker }) {
           <div className="ai-main-grid">
 
             <div className="ai-prediction-box">
-              <span>AI Prediction</span>
+              <span>Model output (not advice)</span>
 
               <strong>
                 {data.prediction}

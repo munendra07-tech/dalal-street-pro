@@ -15,7 +15,7 @@ def data_health():
     stocks_total = query("SELECT COUNT(*) AS n FROM stocks WHERE active = TRUE", fetch=True)[0]["n"]
 
     updated_today = query(
-        "SELECT COUNT(*) AS n FROM stocks WHERE active = TRUE AND DATE(updated_at) = CURDATE()",
+        "SELECT COUNT(*) AS n FROM stocks WHERE active = TRUE AND updated_at::date = app_today()",
         fetch=True,
     )[0]["n"]
 
@@ -42,7 +42,7 @@ def data_health():
         """
         SELECT job_name, COUNT(*) AS failures, SUM(records_failed) AS total_records_failed
         FROM data_sync_log
-        WHERE started_at >= NOW() - INTERVAL 24 HOUR AND status IN ('FAILED','PARTIAL')
+        WHERE started_at >= app_now() - INTERVAL '24 hours' AND status IN ('FAILED','PARTIAL')
         GROUP BY job_name
         """,
         fetch=True,
@@ -59,7 +59,7 @@ def data_health():
     prediction_coverage = query(
         """
         SELECT COUNT(DISTINCT stock_id) AS stocks_with_predictions
-        FROM predictions WHERE prediction_date = CURDATE()
+        FROM predictions WHERE prediction_date = app_today()
         """,
         fetch=True,
     )[0]["stocks_with_predictions"]

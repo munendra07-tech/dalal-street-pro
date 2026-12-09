@@ -1,13 +1,13 @@
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.database import query
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/watchlist", tags=["Watchlist"])
 
 class WatchlistAdd(BaseModel):
-    ticker: str
-    notes: str = ""
+    ticker: str = Field(pattern=r"^[A-Za-z0-9&.\-]{1,20}$")
+    notes: str = Field(default="", max_length=200)
 
 @router.get("/")
 def get_watchlist(user: dict = Depends(get_current_user)):

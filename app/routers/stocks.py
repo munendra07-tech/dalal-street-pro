@@ -6,7 +6,7 @@ router = APIRouter(prefix="/stocks", tags=["Stocks"])
 
 @router.get("/")
 def list_stocks(exchange: Optional[str] = None, sector: Optional[str] = None, market_cap: Optional[str] = None):
-    sql = "SELECT * FROM stocks WHERE 1=1"
+    sql = "SELECT * FROM stocks WHERE active = TRUE"
     params = []
     if exchange: sql += " AND exchange=%s"; params.append(exchange.upper())
     if sector: sql += " AND sector=%s"; params.append(sector)
@@ -17,7 +17,7 @@ def list_stocks(exchange: Optional[str] = None, sector: Optional[str] = None, ma
 def screener(pe_max: Optional[float] = None, pe_min: Optional[float] = None,
              div_min: Optional[float] = None, pb_max: Optional[float] = None,
              sector: Optional[str] = None, market_cap: Optional[str] = None):
-    sql = "SELECT * FROM stocks WHERE 1=1"
+    sql = "SELECT * FROM stocks WHERE active = TRUE"
     params = []
     if pe_max: sql += " AND pe_ratio<=%s AND pe_ratio>0"; params.append(pe_max)
     if pe_min: sql += " AND pe_ratio>=%s"; params.append(pe_min)
@@ -32,7 +32,7 @@ def top_gainers():
     return query(
         "SELECT ticker,company,sector,current_price,prev_close,"
         "ROUND((current_price-prev_close)/prev_close*100,2) AS change_pct "
-        "FROM stocks WHERE prev_close>0 ORDER BY change_pct DESC LIMIT 10", fetch=True
+        "FROM stocks WHERE active = TRUE AND prev_close>0 ORDER BY change_pct DESC LIMIT 10", fetch=True
     )
 
 @router.get("/top-losers")
@@ -40,7 +40,7 @@ def top_losers():
     return query(
         "SELECT ticker,company,sector,current_price,prev_close,"
         "ROUND((current_price-prev_close)/prev_close*100,2) AS change_pct "
-        "FROM stocks WHERE prev_close>0 ORDER BY change_pct ASC LIMIT 10", fetch=True
+        "FROM stocks WHERE active = TRUE AND prev_close>0 ORDER BY change_pct ASC LIMIT 10", fetch=True
     )
 
 @router.get("/{ticker}")
@@ -55,7 +55,7 @@ def get_stock(ticker: str):
     )
     s["upcoming_dividends"] = query(
         "SELECT amount_per_share,dividend_type,ex_date,pay_date FROM dividends "
-        "WHERE stock_id=%s AND ex_date>=CURDATE() ORDER BY ex_date", (s["stock_id"],), fetch=True
+        "WHERE stock_id=%s AND ex_date>=app_today() ORDER BY ex_date", (s["stock_id"],), fetch=True
     )
     return s
 

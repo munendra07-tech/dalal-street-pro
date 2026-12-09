@@ -13,11 +13,12 @@ def test_root():
     assert r.json()["app"] == "Dalal Street Pro API"
 
 def test_register_and_login():
-    r = client.post("/auth/register", json={
+    # Its own client: a successful sign-up sets session cookies, which must not leak into other tests.
+    r = TestClient(app).post("/auth/register", json={
         "username": "test_user_pytest", "email": "pytest@test.com",
-        "password": "Test@1234", "risk_profile": "MODERATE"
+        "password": "Quiet-Harbor-2031", "risk_profile": "MODERATE"
     })
-    assert r.status_code in (201, 400)
+    assert r.status_code in (201, 409)
 
 def test_list_stocks():
     r = client.get("/stocks/")
@@ -64,14 +65,14 @@ def test_market_overview():
     data = r.json()
     assert "indices" in data and "gainers" in data and "news" in data
 
-def test_leaderboard():
-    r = client.get("/analytics/leaderboard")
-    assert r.status_code == 200
+def test_leaderboard_needs_sign_in():
+    r = TestClient(app).get("/analytics/leaderboard")
+    assert r.status_code == 401
 
 def test_protected_route_without_token():
-    r = client.get("/watchlist/")
+    r = TestClient(app).get("/watchlist/")
     assert r.status_code == 401
 
 def test_protected_route_bad_token():
-    r = client.get("/watchlist/", headers={"Authorization": "Bearer bad_token"})
+    r = TestClient(app).get("/watchlist/", headers={"Authorization": "Bearer bad_token"})
     assert r.status_code == 401

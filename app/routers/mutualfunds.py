@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from typing import Optional
 from app.database import query
 from app.auth import get_current_user
+from app.authz import require_portfolio
 
 router = APIRouter(prefix="/mf", tags=["Mutual Funds"])
 
@@ -17,6 +18,7 @@ def top_performers():
 
 @router.get("/holdings/{portfolio_id}")
 def mf_holdings(portfolio_id: int, user: dict = Depends(get_current_user)):
+    require_portfolio(portfolio_id, user)
     return query("""
         SELECT mf.fund_name, mf.fund_house, mf.category, mf.current_nav, mf.returns_1y, mf.returns_3y,
                mf.expense_ratio, mf.rating, mh.units, mh.avg_nav, mh.invested_amount,

@@ -1,22 +1,35 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from app.database import query
 from app.auth import get_current_user
+from app.authz import DEMO_PREFIX, require_portfolio
+from app.providers import INDEX_SYMBOL, ProviderError, get_provider
+from app.services.returns import portfolio_returns
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
+
+def _live_indices() -> list[dict]:
+    """NIFTY 50 from the active data provider (the only index every provider has)."""
+    try:
+        q = get_provider().get_quote(INDEX_SYMBOL)
+    except ProviderError:
+        return []
+    return [{"name": "NIFTY50", "value": q.price, "change_pct": q.change_pct, "recorded_at": q.as_of.isoformat(),
+             "source": q.source}]
+
 
 @router.get("/market-overview")
 def market_overview():
     return {
-        "indices": query("SELECT * FROM benchmarks ORDER BY recorded_at DESC LIMIT 5", fetch=True),
+        "indices": _live_indices(),
         "gainers": query(
             "SELECT ticker,company,sector,current_price,prev_close,"
             "ROUND((current_price-prev_close)/prev_close*100,2) AS change_pct "
-            "FROM stocks WHERE prev_close>0 ORDER BY change_pct DESC LIMIT 5", fetch=True
+            "FROM stocks WHERE active = TRUE AND prev_close>0 ORDER BY change_pct DESC LIMIT 5", fetch=True
         ),
         "losers": query(
             "SELECT ticker,company,sector,current_price,prev_close,"
             "ROUND((current_price-prev_close)/prev_close*100,2) AS change_pct "
-            "FROM stocks WHERE prev_close>0 ORDER BY change_pct ASC LIMIT 5", fetch=True
+            "FROM stocks WHERE active = TRUE AND prev_close>0 ORDER BY change_pct ASC LIMIT 5", fetch=True
         ),
         "news": query(
             "SELECT n.*,s.ticker FROM market_news n LEFT JOIN stocks s ON n.stock_id=s.stock_id "
@@ -25,8 +38,9 @@ def market_overview():
     }
 
 @router.get("/leaderboard")
-def leaderboard():
-    return query("""
+def leaderboard(user: dict = Depends(get_current_user)):
+    """Top 10 by total wealth. Other users' names are masked; demo accounts are left out."""
+    rows = query("""
         WITH uw AS (
             SELECT u.user_id, u.username, u.risk_profile, u.balance,
                    COALESCE(SUM(v.current_value),0) AS hv,
@@ -34,16 +48,33 @@ def leaderboard():
             FROM users u
             LEFT JOIN portfolios p ON u.user_id=p.user_id
             LEFT JOIN v_portfolio_pnl v ON p.portfolio_id=v.portfolio_id
+            WHERE u.is_active AND u.username NOT LIKE %s
             GROUP BY u.user_id, u.username, u.risk_profile, u.balance
         )
-        SELECT username, risk_profile, ROUND(balance,2) AS cash, ROUND(hv,2) AS holdings,
-               ROUND(balance+hv,2) AS total_wealth, ROUND(tp,2) AS unrealized_pnl,
-               RANK() OVER (ORDER BY balance+hv DESC) AS rank_pos
-        FROM uw ORDER BY total_wealth DESC
-    """, fetch=True)
+        SELECT user_id, username, risk_profile, ROUND(balance+hv,2) AS total_wealth, ROUND(tp,2) AS unrealized_pnl,
+               RANK() OVER (ORDER BY balance+hv DESC) AS wealth_rank
+        FROM uw ORDER BY wealth_rank LIMIT 10
+    """, (DEMO_PREFIX + "%",), fetch=True)
+
+    def mask(name: str) -> str:
+        return name[0] + "*" * max(3, len(name) - 2) + name[-1] if len(name) > 2 else "***"
+
+    return [
+        {
+            "rank": r["wealth_rank"],
+            "username": r["username"] if r["user_id"] == user["user_id"] else mask(r["username"]),
+            "is_you": r["user_id"] == user["user_id"],
+            "risk_profile": r["risk_profile"],
+            "total_wealth": r["total_wealth"],
+            "unrealized_pnl": r["unrealized_pnl"],
+        }
+        for r in rows
+    ]
+
 
 @router.get("/sector-breakdown/{portfolio_id}")
 def sector_breakdown(portfolio_id: int, user: dict = Depends(get_current_user)):
+    require_portfolio(portfolio_id, user)
     return query("""
         SELECT s.sector, COUNT(*) AS stocks,
                ROUND(SUM(v.current_value),2) AS total_value,
@@ -56,13 +87,16 @@ def sector_breakdown(portfolio_id: int, user: dict = Depends(get_current_user)):
 
 @router.get("/benchmark/{portfolio_id}")
 def benchmark(portfolio_id: int, user: dict = Depends(get_current_user)):
-    h = query("SELECT * FROM v_portfolio_pnl WHERE portfolio_id=%s", (portfolio_id,), fetch=True)
-    ti = sum(float(x["cost_basis"] or 0) for x in h)
-    tv = sum(float(x["current_value"] or 0) for x in h)
-    pr = round((tv - ti) / ti * 100, 2) if ti else 0
-    b = query("SELECT * FROM benchmarks ORDER BY recorded_at DESC LIMIT 5", fetch=True)
-    nc = float(b[0]["change_pct"] or 0) if b else 0
-    return {"portfolio_return_pct": pr, "alpha_vs_nifty": round(pr - nc, 2), "benchmarks": b}
+    """Your returns against the same cash flows invested in the NIFTY 50 (see app/services/returns.py)."""
+    require_portfolio(portfolio_id, user)
+    r = portfolio_returns(portfolio_id)
+    return {
+        **r,
+        # Older field names used by the dashboard.
+        "portfolio_return_pct": r["portfolio"]["gain_pct"],
+        "alpha_vs_nifty": r["alpha_pct"],
+    }
+
 
 @router.get("/breadth")
 def market_breadth():
@@ -135,5 +169,7 @@ def sector_performance():
 
 @router.get("/dividends/{user_id}")
 def dividends(user_id: int, user: dict = Depends(get_current_user)):
+    if user_id != user["user_id"]:
+        raise HTTPException(404, "Not found")
     d = query("SELECT * FROM v_dividend_income WHERE user_id=%s ORDER BY ex_date ASC", (user_id,), fetch=True)
     return {"dividends": d, "total_projected_income": round(sum(float(x["income_earned"] or 0) for x in d), 2)}

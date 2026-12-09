@@ -16,8 +16,10 @@ just added), its AI component is reported as unavailable rather than
 faked -- per spec section 46 ("real data policy").
 """
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from app.database import query
+
+from app.security import limit as rate_limited
 
 router = APIRouter(prefix="/screener", tags=["AI Screener"])
 
@@ -66,7 +68,7 @@ def _technical_score_sql():
     """
 
 
-@router.get("/top")
+@router.get("/top", dependencies=[Depends(rate_limited("screener", 30, 60))])
 def top_opportunities(limit: int = Query(20, le=100), min_confidence: float = Query(0, ge=0, le=100)):
     """
     TOP AI OPPORTUNITIES (spec sections 20 + 24) -- transparent composite
@@ -112,7 +114,7 @@ def top_opportunities(limit: int = Query(20, le=100), min_confidence: float = Qu
         """
         SELECT stock_id, AVG(sentiment_score) AS avg_sentiment, COUNT(*) AS n
         FROM market_news WHERE sentiment_score IS NOT NULL
-        GROUP BY stock_id HAVING n >= 2
+        GROUP BY stock_id HAVING COUNT(*) >= 2
         """,
         fetch=True,
     )

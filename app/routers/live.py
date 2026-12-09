@@ -1,106 +1,62 @@
-﻿import asyncio
-import yfinance as yf
+import logging
+
+logger = logging.getLogger("dalal_street.api")
+import asyncio
 import pandas as pd
 
 from fastapi import APIRouter, HTTPException
 
+from app.providers import ProviderError, UnknownSymbolError, get_provider, normalize_symbol
+from app.providers.base import PERIOD_DAYS
+
 router = APIRouter(prefix="/live", tags=["Live Prices"])
-
-
-def normalize_ticker(ticker: str) -> str:
-    ticker = ticker.upper()
-
-    if not ticker.startswith("^") and "." not in ticker:
-        ticker = ticker + ".NS"
-
-    return ticker
 
 
 @router.get("/test")
 async def test_live():
-    return {"status": "working"}
+    return {"status": "working", **get_provider().info()}
 
 
 @router.get("/{ticker}")
 async def live_quote(ticker: str):
-    ticker = normalize_ticker(ticker)
-
+    provider = get_provider()
     try:
-        stock = yf.Ticker(ticker)
+        q = await asyncio.to_thread(provider.get_quote, ticker)
+    except UnknownSymbolError:
+        raise HTTPException(status_code=404, detail=f"No data found for {normalize_symbol(ticker)}")
+    except ProviderError as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
-        df = await asyncio.to_thread(
-            lambda: stock.history(
-                period="5d",
-                interval="1d",
-                auto_adjust=False
-            )
-        )
-
-        if df.empty:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No data found for {ticker}"
-            )
-
-        latest = df.iloc[-1]
-        price = float(latest["Close"])
-
-        if len(df) >= 2:
-            previous = float(df.iloc[-2]["Close"])
-            change = price - previous
-            change_pct = (change / previous) * 100
-        else:
-            change = 0
-            change_pct = 0
-
-        return {
-            "ticker": ticker,
-            "price": price,
-            "open": float(latest["Open"]),
-            "high": float(latest["High"]),
-            "low": float(latest["Low"]),
-            "volume": int(latest["Volume"]),
-            "change": round(change, 2),
-            "change_pct": f"{change_pct:.2f}",
-            "date": df.index[-1].strftime("%Y-%m-%d"),
-            "source": "Yahoo Finance"
-        }
-
-    except HTTPException:
-        raise
-
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+    return {
+        "ticker": q.symbol,
+        "price": q.price,
+        "open": q.open,
+        "high": q.high,
+        "low": q.low,
+        "prev_close": q.prev_close,
+        "volume": q.volume,
+        "change": q.change,
+        "change_pct": f"{q.change_pct:.2f}",
+        "date": q.as_of.date().isoformat(),
+        "as_of": q.as_of.isoformat(),
+        "source": q.source,
+        "simulated": provider.simulated,
+    }
 
 
 @router.get("/{ticker}/history")
 async def price_history(ticker: str, period: str = "1y"):
-    ticker = normalize_ticker(ticker)
+    ticker = normalize_symbol(ticker)
+    provider = get_provider()
 
-    allowed_periods = [
-        "5d", "1mo", "3mo", "6mo", "1y",
-        "2y", "5y", "10y", "max"
-    ]
-
-    if period not in allowed_periods:
+    if period not in PERIOD_DAYS:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid period: {period}"
         )
 
     try:
-        stock = yf.Ticker(ticker)
-
-        df = await asyncio.to_thread(
-            lambda: stock.history(
-                period=period,
-                interval="1d",
-                auto_adjust=False
-            )
-        )
+        df = await asyncio.to_thread(provider.get_history_period, ticker, period)
 
         if df.empty:
             raise HTTPException(
@@ -228,7 +184,8 @@ async def price_history(ticker: str, period: str = "1y"):
         return {
             "ticker": ticker,
             "period": period,
-            "source": "Yahoo Finance",
+            "source": provider.name,
+            "simulated": provider.simulated,
             "count": len(data),
             "summary": summary,
             "data": data
@@ -237,8 +194,9 @@ async def price_history(ticker: str, period: str = "1y"):
     except HTTPException:
         raise
 
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Historical data error: {str(e)}"
-        )
+    except ProviderError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+    except Exception:
+        logger.exception("History failed for %s", ticker)
+        raise HTTPException(status_code=500, detail="Could not load price history. Please try again later.")

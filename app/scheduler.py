@@ -3,11 +3,8 @@ import logging
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from app.jobs.phase2_jobs import (
-    sync_recent_prices,
-    sync_daily_prices,
-    update_stock_quotes,
-)
+from app.jobs.phase2_jobs import refresh_market, sync_daily_prices
+from app.providers import provider_name
 from app.services.market_regime import snapshot_market_regime
 
 logger = logging.getLogger("dalal_street.scheduler")
@@ -15,13 +12,27 @@ logger = logging.getLogger("dalal_street.scheduler")
 _scheduler = None
 
 
+def _reset_demo_accounts():
+    from app.demo import guest_login_enabled, reset_all
+
+    if guest_login_enabled():
+        reset_all()
+        logger.info("Demo accounts reset")
+
+
+def _clean_auth_tables():
+    """Drop refresh tokens that expired a week ago and audit entries older than 90 days."""
+    from app.database import query
+
+    query("DELETE FROM refresh_tokens WHERE expires_at < app_now() - INTERVAL '7 days'")
+    query("DELETE FROM auth_events WHERE created_at < app_now() - INTERVAL '90 days'")
+
+
 def start_scheduler():
     global _scheduler
 
     if os.getenv("ENABLE_SCHEDULER", "false").lower() != "true":
-        logger.info(
-            "Scheduler disabled (set ENABLE_SCHEDULER=true in .env to enable)"
-        )
+        logger.info("Scheduler disabled (set ENABLE_SCHEDULER=true in .env to enable)")
         return None
 
     if _scheduler is not None:
@@ -29,43 +40,32 @@ def start_scheduler():
 
     _scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
 
-    # Every 15 minutes
-    _scheduler.add_job(
-        sync_recent_prices,
-        "interval",
-        minutes=15,
-        id="sync_recent_prices",
-    )
+    # The simulated market costs nothing to ask, so refresh it every minute.
+    # A real broker is asked every 15 minutes to stay well inside its rate limits.
+    every = 1 if provider_name() == "fake" else 15
+    _scheduler.add_job(refresh_market, "interval", minutes=every, id="refresh_market", max_instances=1, coalesce=True)
 
-    _scheduler.add_job(
-        update_stock_quotes,
-        "interval",
-        minutes=15,
-        id="update_stock_quotes",
-    )
-
-    # Every 4 hours
-    _scheduler.add_job(
-        snapshot_market_regime,
-        "interval",
-        hours=4,
-        id="snapshot_market_regime",
-    )
+    _scheduler.add_job(snapshot_market_regime, "interval", hours=4, id="snapshot_market_regime")
 
     # Daily after market close
-    _scheduler.add_job(
-        sync_daily_prices,
-        "cron",
-        hour=18,
-        minute=0,
-        id="sync_daily_prices",
-    )
+    _scheduler.add_job(sync_daily_prices, "cron", hour=18, minute=0, id="sync_daily_prices")
+
+    # Every night, put the guest demo accounts back to their starting state.
+    _scheduler.add_job(_reset_demo_accounts, "cron", hour=0, minute=30, id="reset_demo_accounts")
+    _scheduler.add_job(_clean_auth_tables, "cron", hour=1, minute=0, id="clean_auth_tables")
+
+    # SIP instalments: after the open, and again after the close to catch anything missed.
+    from app.services.sips import run_due_sips
+    _scheduler.add_job(run_due_sips, "cron", day_of_week="mon-fri", hour=9, minute=20, id="run_sips_open")
+    _scheduler.add_job(run_due_sips, "cron", day_of_week="mon-fri", hour=15, minute=35, id="run_sips_close")
 
     _scheduler.start()
 
     logger.info(
-        "Scheduler started: prices/quotes every 15min, "
-        "market regime every 4h, daily prices at 18:00 IST"
+        "Scheduler started (%s): market every %s min, regime every 4h, "
+        "daily prices 18:00 IST, demo reset 00:30 IST",
+        provider_name(),
+        every,
     )
 
     return _scheduler
