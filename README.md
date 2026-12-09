@@ -8,7 +8,31 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql)](https://www.postgresql.org)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=flat&logo=react)](https://react.dev)
 
-**Try it:** open the site and pick a demo account (long-term investor, active trader or SIP investor). No sign-up needed; demo data resets every night.
+### 🔗 Live demo: **[dalal-street-pro.vercel.app](https://dalal-street-pro.vercel.app)**
+
+**Try it:** open the site and pick a demo account (long-term investor, active trader or SIP investor). No sign-up needed; demo data resets every night. The API runs on a free plan, so if nobody has visited for a while the first load can take about a minute.
+
+![Dashboard: summary cards and holdings with live and day P&L](docs/screenshots/dashboard.png)
+*Dashboard of the long-term investor demo: invested amount, current value, P&L and holdings.*
+
+![Order form with the full NSE charges breakdown before confirming](docs/screenshots/order-charges.png)
+*Placing an order: every charge (STT, exchange, SEBI fee, stamp duty, GST, DP) is shown before you confirm.*
+
+![SIP list with XIRR, and the portfolio's XIRR compared with the NIFTY 50](docs/screenshots/sip-returns.png)
+*SIPs with their own XIRR, and the portfolio's return against the same cash flows invested in the NIFTY 50.*
+
+### How the live demo is put together
+
+```mermaid
+flowchart LR
+    U[Browser] -->|pages and /api| V[Vercel<br/>React site]
+    V -->|/api rewrite| R[Render<br/>FastAPI + scheduler<br/>Docker]
+    R -->|SQL, pooled| S[(Supabase<br/>PostgreSQL 16)]
+    G[GitHub Actions] -->|tests, Docker build| C{{CI}}
+    G -.->|keep-awake ping| R
+```
+
+The browser only ever talks to the Vercel site; `/api` is rewritten to the API, so session cookies stay first-party. The public demo always uses the simulated market (`DATA_PROVIDER=fake`).
 
 ---
 
@@ -80,7 +104,7 @@ The API runs from the `Dockerfile` (Railway, Render, Fly.io or any container hos
 | Supabase | Project → Connect → connection string (either the direct or the pooler string) |
 | Neon | Dashboard → Connection details |
 
-Hosted databases need SSL: make sure the string ends with `?sslmode=require`. Pooled (transaction-mode) strings work too: the app turns off server-side prepared statements, and stores times through `app_now()`, which doesn't depend on per-session settings.
+Hosted databases need SSL: make sure the string ends with `?sslmode=require`. Put the password in without brackets, and use one made of letters and numbers only (or percent-encode symbols, for example `@` as `%40`): an `@`, `:` or `/` in the password breaks the string. On Supabase, use the **Session pooler** string if your API host can't reach IPv6 addresses. Pooled (transaction-mode) strings work too: the app turns off server-side prepared statements, and stores times through `app_now()`, which doesn't depend on per-session settings.
 
 **2. API.** Deploy this repository with its `Dockerfile` and set:
 
@@ -97,7 +121,9 @@ DATA_PROVIDER=fake
 
 Set the health check path to `/health` and give the service a public domain. On every start the container brings the database up to date and loads the demo market if it's missing. Run one instance: the rate limits and the scheduler live in the process.
 
-**3. Site.** In `frontend/vercel.json`, replace `YOUR-API-HOST` with the API's domain and commit. In Vercel, import the repository with **Root Directory** set to `frontend`.
+**3. Site.** In `frontend/vercel.json`, replace `YOUR-API-HOST` with the API's domain and commit. In Vercel, import the repository with **Root Directory** set to `frontend`. Don't set `VITE_API_URL` in Vercel's project settings: `frontend/.env.production` already sets it to `/api`, and a value in Vercel would override it.
+
+**Keeping a free API awake (optional).** `.github/workflows/keep-awake.yml` pings `/health` every 10 minutes during the day and around the nightly reset, so visitors don't hit a cold start and the scheduled jobs run. Render's free plan shares 750 hours a month across the whole workspace, so the schedule deliberately leaves the API asleep for part of the night. Change the URL in that file if your API lives elsewhere.
 
 **4. Check it.**
 

@@ -1,0 +1,27 @@
+# Keeps the free Render API awake at the times that matter, so visitors don't
+# wait ~1 minute for a cold start and the scheduled jobs actually run.
+#
+# Render's free plan gives 750 instance hours a month for the WHOLE workspace,
+# and suspends every free service when they run out. Pinging around the clock
+# would use ~744 hours, so this only covers (India time, UTC+5:30):
+#   08:30-22:20  visitors, SIP runs (09:20, 15:35), price sync (18:00)
+#   00:20-01:20  nightly demo reset (00:30) and auth clean-up (01:00)
+# That is about 470 hours a month. GitHub may start scheduled runs late.
+name: Keep API awake
+
+on:
+  schedule:
+    - cron: "*/10 3-16 * * *"   # 08:30-22:20 IST
+    - cron: "50 18 * * *"       # 00:20 IST
+    - cron: "*/10 19 * * *"     # 00:30-01:20 IST
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /health
+        run: curl -fsS --retry 3 --retry-delay 20 --max-time 90 https://dalal-street-pro.onrender.com/health
