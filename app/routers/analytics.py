@@ -1,9 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from app.database import query
 from app.auth import get_current_user
 from app.authz import DEMO_PREFIX, require_portfolio
 from app.providers import INDEX_SYMBOL, ProviderError, get_provider
+from app.providers.base import normalize_symbol, now_ist
+from app.security import limit as rate_limited
 from app.services.returns import portfolio_returns
+from app.services.sip_vs_lumpsum import MAX_AMOUNT, MIN_AMOUNT, YEARS_ALLOWED, compare
+from app.services.sips import _add_months
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -173,3 +179,33 @@ def dividends(user_id: int, user: dict = Depends(get_current_user)):
         raise HTTPException(404, "Not found")
     d = query("SELECT * FROM v_dividend_income WHERE user_id=%s ORDER BY ex_date ASC", (user_id,), fetch=True)
     return {"dividends": d, "total_projected_income": round(sum(float(x["income_earned"] or 0) for x in d), 2)}
+
+
+@router.get("/sip-vs-lumpsum", dependencies=[Depends(rate_limited("sip-vs-lumpsum", 30, 60))])
+def sip_vs_lumpsum(
+    ticker: str = Query(..., min_length=1, max_length=20),
+    amount: float = Query(5000, ge=MIN_AMOUNT, le=MAX_AMOUNT),
+    years: int = Query(5),
+    user: dict = Depends(get_current_user),
+):
+    """Monthly SIP vs the same total invested on day one, on past prices."""
+    if years not in YEARS_ALLOWED:
+        raise HTTPException(422, f"years must be one of {', '.join(map(str, YEARS_ALLOWED))}")
+    sym = normalize_symbol(ticker)
+    if sym == INDEX_SYMBOL:
+        raise HTTPException(422, "Pick a stock; the NIFTY 50 is already shown for comparison")
+    provider = get_provider()
+    today = now_ist().date()
+    start = _add_months(today, -12 * years)
+    try:
+        closes = provider.get_history(sym, start - timedelta(days=10), today)["Close"]
+        index = provider.get_history(INDEX_SYMBOL, start - timedelta(days=10), today)["Close"]
+    except ProviderError:
+        raise HTTPException(503, "Prices are unavailable right now")
+    if closes.empty:
+        raise HTTPException(404, f"No price history for {sym}")
+    try:
+        result = compare(closes, amount, start, today, index)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"ticker": sym, "years": years, "data_source": provider.name, **result}

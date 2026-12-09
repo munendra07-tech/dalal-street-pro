@@ -117,6 +117,8 @@ export const api = {
     req(`/portfolio/${id}/sip/${sipId}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) }),
   chargesPreview: p => req(`/portfolio/charges/preview?${new URLSearchParams(p)}`),
   returns: id => req(`/portfolio/${id}/returns`),
+  sipVsLumpSum: (ticker, amount, years) =>
+    req(`/analytics/sip-vs-lumpsum?${new URLSearchParams({ ticker, amount, years })}`),
   // A plain link: the browser sends the session cookie and saves the file.
   taxCsvUrl: (id, fy) => `${BASE}/portfolio/${id}/tax-report.csv${fy ? "?fy=" + encodeURIComponent(fy) : ""}`,
   getWatchlist: () => req("/watchlist/"),
