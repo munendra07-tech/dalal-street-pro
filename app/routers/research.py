@@ -23,8 +23,10 @@ letting it free-generate market commentary -- that's what keeps
 """
 
 import re
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from app.database import query
+from app.authz import require_portfolio
+from app.security import get_optional_user, rate_limit
 from app.services.market_data import normalize_ticker
 from app.ml.predict_service import run_ai_prediction, PredictionError
 
@@ -132,7 +134,8 @@ def _handle_portfolio_risk(portfolio_id: int) -> dict:
 
 
 @router.get("/ask")
-def ask(q: str = Query(..., min_length=2), portfolio_id: int = None):
+def ask(request: Request, q: str = Query(..., min_length=2, max_length=300), portfolio_id: int = None,
+        user: dict | None = Depends(get_optional_user)):
     """
     Natural-language-ish research queries, routed by pattern matching
     against real endpoints. Examples the spec calls out: "Analyze
@@ -140,6 +143,7 @@ def ask(q: str = Query(..., min_length=2), portfolio_id: int = None):
     strong momentum?", "Show high-volume stocks.", "Analyze my
     portfolio risk."
     """
+    rate_limit(request, "research", 30, 60)
     text = q.strip()
     lower = text.lower()
     tickers = _extract_tickers(text)
@@ -148,6 +152,9 @@ def ask(q: str = Query(..., min_length=2), portfolio_id: int = None):
     if "portfolio" in lower and "risk" in lower:
         if not portfolio_id:
             return {"intent": "portfolio_risk", "error": "Pass ?portfolio_id=<id> to analyze a specific portfolio."}
+        if not user:
+            raise HTTPException(401, "Please sign in to analyze a portfolio.")
+        require_portfolio(portfolio_id, user)
         return _handle_portfolio_risk(portfolio_id)
 
     if "volume" in lower and ("high" in lower or "unusual" in lower):

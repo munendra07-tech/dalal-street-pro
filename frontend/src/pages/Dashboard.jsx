@@ -1,6 +1,8 @@
  import { useState, useEffect } from "react";
 import { api } from "../services/api";
 import StockDetail from "../components/StockDetail";
+import ResearchNotice from "../components/ResearchNotice";
+import AccountPanel from "../components/AccountPanel";
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 const COLORS = ["#6366f1","#10b981","#f59e0b","#ef4444","#8b5cf6","#06b6d4","#f97316","#84cc16"];
@@ -39,7 +41,13 @@ const Card = ({ title, children, right }) => (
   <div style={S.card}><div style={S.ct}><span>{title}</span>{right}</div>{children}</div>
 );
 
-export default function Dashboard({ user, onLogout }) {
+export default function Dashboard({ user, onLogout, onSignedOut }) {
+  const [showAccount, setShowAccount] = useState(false);
+  const [cash, setCash] = useState(parseFloat(user.balance || 0));
+  const [preview, setPreview] = useState(null);
+  const [previewErr, setPreviewErr] = useState("");
+  const [source, setSource] = useState(null);
+  useEffect(() => { api.dataSource().then(setSource).catch(() => {}); }, []);
   const [tab, setTab] = useState("dashboard");
   const [portfolio, setPortfolio] = useState(null);
   const [overview, setOverview] = useState(null);
@@ -57,6 +65,7 @@ export default function Dashboard({ user, onLogout }) {
   const [liveData, setLiveData] = useState(null);
   const [msg, setMsg] = useState("");
   const [tradeForm, setTradeForm] = useState({ ticker:"RELIANCE", trade_type:"BUY", product_type:"CNC", order_type:"MARKET", quantity:"", price:"" });
+  const [tradeSide, setTradeSide] = useState("BUY");
   const [alertForm, setAlertForm] = useState({ ticker:"", alert_type:"PRICE_ABOVE", target_value:"", notify_via:"APP", is_recurring:false });
   const [sipForm, setSipForm] = useState({ ticker:"", amount:"", frequency:"MONTHLY", start_date:"" });
   const [liveTicker, setLiveTicker] = useState("RELIANCE");
@@ -94,12 +103,33 @@ export default function Dashboard({ user, onLogout }) {
     }
   }, [pid]);
 
+  useEffect(() => {
+    const qty = parseInt(tradeForm.quantity, 10);
+    if (!tradeForm.ticker || !qty || qty <= 0 || String(qty) !== String(tradeForm.quantity).trim()) { setPreview(null); setPreviewErr(""); return; }
+    const t = setTimeout(() => {
+      api.chargesPreview({ ticker: tradeForm.ticker, quantity: qty, trade_type: tradeSide, product_type: tradeForm.product_type })
+        .then(p => { setPreview(p); setPreviewErr(""); setCash(p.cash); })
+        .catch(e => { setPreview(null); setPreviewErr(e.message); });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [tradeForm.ticker, tradeForm.quantity, tradeForm.product_type, tradeSide]);
+
+  const refreshAfterTrade = () => {
+    api.getPortfolio(pid).then(setPortfolio);
+    api.getTrades(pid).then(setTrades);
+    api.getPnl(pid).then(setPnl).catch(() => {});
+    api.benchmark(pid).then(setBenchmark).catch(() => {});
+  };
+
   const doTrade = async (type) => {
     try {
-      await api.executeTrade(pid, { ...tradeForm, trade_type: type, quantity: +tradeForm.quantity, price: +tradeForm.price });
-      flash(`✅ ${type} ${tradeForm.ticker} executed!`);
-      api.getPortfolio(pid).then(setPortfolio);
-      api.getTrades(pid).then(setTrades);
+      const body = { ticker: tradeForm.ticker, trade_type: type, product_type: tradeForm.product_type,
+                     order_type: tradeForm.order_type, quantity: parseInt(tradeForm.quantity, 10) };
+      if (tradeForm.order_type === "LIMIT") body.price = +tradeForm.price;
+      const fill = await api.executeTrade(pid, body);
+      setCash(fill.cash_after);
+      flash(`✅ ${fill.message} · charges ₹${fill.total_charges.toFixed(2)}`);
+      refreshAfterTrade();
     } catch(e) { flash("❌ " + e.message); }
   };
 
@@ -112,8 +142,8 @@ export default function Dashboard({ user, onLogout }) {
 
   const doSip = async () => {
     try {
-      await api.createSip(pid, { ...sipForm, amount: +sipForm.amount });
-      flash("✅ SIP created!"); api.getSips(pid).then(setSips);
+      const r = await api.createSip(pid, { ...sipForm, amount: +sipForm.amount });
+      flash("✅ " + r.message); api.getSips(pid).then(setSips);
     } catch(e) { flash("❌ " + e.message); }
   };
 
@@ -176,8 +206,8 @@ export default function Dashboard({ user, onLogout }) {
     { id:"trade", label:"🔄 Trade" }, { id:"sip", label:"📅 SIP" },
     { id:"mf", label:"🏦 Mutual Funds" }, { id:"watchlist", label:"⭐ Watchlist" },
     { id:"alerts", label:"🔔 Alerts" }, { id:"ipo", label:"🚀 IPO" },
-    { id:"screener", label:"🔍 Screener" }, { id:"ai-screener", label:"🤖 AI Screener" },
-    { id:"research", label:"💬 Research Assistant" },
+    { id:"screener", label:"🔍 Screener" }, { id:"ai-screener", label:"🤖 AI Screener (demo)" },
+    { id:"research", label:"💬 Research Assistant (demo)" },
     { id:"analytics", label:"📈 Analytics" },
     { id:"pnl", label:"🧾 P&L / Tax" }, { id:"live", label:"📡 Live" },
     { id:"data-health", label:"🩺 Data Health" },
@@ -191,7 +221,9 @@ export default function Dashboard({ user, onLogout }) {
       <div style={S.nav}>
         <div style={{fontSize:15,fontWeight:600,display:"flex",alignItems:"center",gap:8}}>
           📈 Dalal Street Pro
-          <span style={{fontSize:10,padding:"2px 8px",background:"#1f2937",borderRadius:99,color:"#6b7280"}}>NSE · BSE · MCX</span>
+          <span style={{fontSize:10,padding:"2px 8px",background:"#1f2937",borderRadius:99,color:"#6b7280"}}>NSE</span>
+          {source?.simulated && <span title="Prices come from a simulated market, not the real exchange."
+            style={{fontSize:10,padding:"2px 8px",background:"rgba(180,83,9,.15)",border:"1px solid #b45309",borderRadius:99,color:"#fde68a"}}>Simulated prices</span>}
         </div>
         <div style={{display:"flex",gap:16,alignItems:"center",fontSize:12}}>
           {overview?.indices?.slice(0,2).map(i => (
@@ -199,11 +231,18 @@ export default function Dashboard({ user, onLogout }) {
               {i.name} {parseFloat(i.value).toLocaleString("en-IN")} {parseFloat(i.change_pct) >= 0 ? "▲" : "▼"}{Math.abs(i.change_pct)}%
             </span>
           ))}
-          <span style={{color:"#10b981",fontWeight:500}}>₹{parseFloat(user.balance||0).toLocaleString("en-IN")}</span>
+          <span style={{color:"#10b981",fontWeight:500}}>₹{cash.toLocaleString("en-IN",{maximumFractionDigits:2})}</span>
           <span style={{color:"#6b7280"}}>👤 {user.username}</span>
-          <button onClick={onLogout} style={{padding:"5px 12px",background:"#1f2937",border:"1px solid #374151",borderRadius:8,color:"#9ca3af",fontSize:11,cursor:"pointer"}}>Logout</button>
+          <button onClick={() => setShowAccount(true)} style={{padding:"5px 12px",background:"#1f2937",border:"1px solid #374151",borderRadius:8,color:"#9ca3af",fontSize:11,cursor:"pointer",marginRight:6}}>Account</button>
+          <button onClick={onLogout} style={{padding:"5px 12px",background:"#1f2937",border:"1px solid #374151",borderRadius:8,color:"#9ca3af",fontSize:11,cursor:"pointer"}}>Sign out</button>
         </div>
       </div>
+
+      {user.demo && <div role="note" style={{padding:"6px 16px",fontSize:12,background:"rgba(99,102,241,.12)",borderBottom:"1px solid #312e81",color:"#c7d2fe"}}>
+        You're in a demo account. Try anything: trades, SIPs and watchlists reset every night.
+      </div>}
+
+      {showAccount && <AccountPanel user={user} onClose={() => setShowAccount(false)} onSignedOut={onSignedOut} />}
 
       {/* Tabs */}
       <div style={S.tabs}>
@@ -365,11 +404,12 @@ export default function Dashboard({ user, onLogout }) {
 
         {/* AI SCREENER (spec section 20) */}
         {tab==="ai-screener" && <>
-          <Card title="🤖 Top AI Opportunities" right={
+          <Card title="🤖 AI Screener · research demo" right={
             <button style={{...S.btnP,width:"auto",padding:"5px 12px",fontSize:11}} onClick={loadAiScreener} disabled={aiScreenerLoading}>
               {aiScreenerLoading ? "Refreshing…" : "↻ Refresh"}
             </button>
           }>
+            <ResearchNotice />
             <div style={{fontSize:11,color:"#6b7280",marginBottom:12,lineHeight:1.5}}>
               Composite score blends the latest cached AI ensemble prediction (RF + XGBoost + Logistic Regression)
               with a live technical score. This is a research/screening tool, not investment advice —
@@ -387,7 +427,7 @@ export default function Dashboard({ user, onLogout }) {
               <table style={S.tbl}>
                 <thead><tr>
                   <th style={S.th}>Ticker</th><th style={S.th}>Company</th><th style={S.th}>Sector</th>
-                  <th style={S.th}>Price</th><th style={S.th}>AI Signal</th><th style={S.th}>Confidence</th>
+                  <th style={S.th}>Price</th><th style={S.th}>Model output</th><th style={S.th}>Confidence</th>
                   <th style={S.th}>Technical</th><th style={S.th}>Composite</th>
                 </tr></thead>
                 <tbody>
@@ -418,31 +458,64 @@ export default function Dashboard({ user, onLogout }) {
         {/* TRADE */}
         {tab==="trade" && <div style={S.g2}>
           <Card title="Place Order">
-            <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Stock Ticker</div>
-            <input style={S.inp} value={tradeForm.ticker} onChange={e=>setTradeForm(f=>({...f,ticker:e.target.value.toUpperCase()}))} placeholder="RELIANCE"/>
-            <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Quantity</div>
-            <input style={S.inp} value={tradeForm.quantity} onChange={e=>setTradeForm(f=>({...f,quantity:e.target.value}))} placeholder="10"/>
-            <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Price (₹)</div>
-            <input style={S.inp} value={tradeForm.price} onChange={e=>setTradeForm(f=>({...f,price:e.target.value}))} placeholder="2850"/>
-            <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Product Type</div>
-            <select style={S.sel} value={tradeForm.product_type} onChange={e=>setTradeForm(f=>({...f,product_type:e.target.value}))}>
-              <option>CNC</option><option>MIS</option><option>NRML</option>
-            </select>
-            <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Order Type</div>
-            <select style={S.sel} value={tradeForm.order_type} onChange={e=>setTradeForm(f=>({...f,order_type:e.target.value}))}>
-              <option>MARKET</option><option>LIMIT</option><option>SL</option><option>SL-M</option>
-            </select>
-            {tradeForm.quantity && tradeForm.price && (
-              <div style={{fontSize:12,color:"#9ca3af",marginBottom:10}}>
-                Order value: <strong style={{color:"#f9fafb"}}>₹{(+tradeForm.quantity * +tradeForm.price).toLocaleString("en-IN")}</strong>
-                {" · "}STT: <strong style={{color:"#f9fafb"}}>₹{(+tradeForm.quantity * +tradeForm.price * 0.001).toFixed(2)}</strong>
+            <div role="tablist" aria-label="Buy or sell" style={{display:"flex",gap:6,marginBottom:12}}>
+              {["BUY","SELL"].map(side => (
+                <button key={side} role="tab" aria-selected={tradeSide===side} onClick={()=>setTradeSide(side)}
+                  style={{flex:1,padding:8,borderRadius:8,border:"1px solid #374151",cursor:"pointer",fontWeight:600,fontSize:12,
+                          background: tradeSide===side ? (side==="BUY"?"#065f46":"#7f1d1d") : "#1f2937",
+                          color: tradeSide===side ? "#fff" : "#9ca3af"}}>{side}</button>
+              ))}
+            </div>
+            <label htmlFor="t-ticker" style={{display:"block",fontSize:11,color:"#9ca3af",marginBottom:4}}>Stock</label>
+            <input id="t-ticker" style={S.inp} value={tradeForm.ticker} onChange={e=>setTradeForm(f=>({...f,ticker:e.target.value.toUpperCase().trim()}))} placeholder="RELIANCE"/>
+            <label htmlFor="t-qty" style={{display:"block",fontSize:11,color:"#9ca3af",marginBottom:4}}>Quantity (shares)</label>
+            <input id="t-qty" style={S.inp} inputMode="numeric" value={tradeForm.quantity} onChange={e=>setTradeForm(f=>({...f,quantity:e.target.value.replace(/[^0-9]/g,"")}))} placeholder="10"/>
+            <div style={{display:"flex",gap:8}}>
+              <div style={{flex:1}}>
+                <label htmlFor="t-product" style={{display:"block",fontSize:11,color:"#9ca3af",marginBottom:4}}>Product</label>
+                <select id="t-product" style={S.sel} value={tradeForm.product_type} onChange={e=>setTradeForm(f=>({...f,product_type:e.target.value}))}>
+                  <option value="CNC">Delivery (CNC)</option><option value="MIS">Intraday (MIS)</option>
+                </select>
+              </div>
+              <div style={{flex:1}}>
+                <label htmlFor="t-order" style={{display:"block",fontSize:11,color:"#9ca3af",marginBottom:4}}>Order</label>
+                <select id="t-order" style={S.sel} value={tradeForm.order_type} onChange={e=>setTradeForm(f=>({...f,order_type:e.target.value}))}>
+                  <option value="MARKET">Market</option><option value="LIMIT">Limit</option>
+                </select>
+              </div>
+            </div>
+            {tradeForm.order_type==="LIMIT" && <>
+              <label htmlFor="t-limit" style={{display:"block",fontSize:11,color:"#9ca3af",marginBottom:4}}>Limit price (₹)</label>
+              <input id="t-limit" style={S.inp} inputMode="decimal" value={tradeForm.price} onChange={e=>setTradeForm(f=>({...f,price:e.target.value}))} placeholder={preview?String(preview.price):""}/>
+              <div style={{fontSize:11,color:"#6b7280",marginTop:-8,marginBottom:10}}>Fills now if the market price is at or better than your limit; waiting orders aren't supported yet.</div>
+            </>}
+            {previewErr && <div role="alert" style={{fontSize:12,color:"#f87171",marginBottom:10}}>{previewErr}</div>}
+            {preview && (
+              <div aria-live="polite" style={{fontSize:12,color:"#9ca3af",background:"#0f172a",border:"1px solid #1f2937",borderRadius:8,padding:10,marginBottom:10}}>
+                <div style={{display:"flex",justifyContent:"space-between"}}><span>Market price</span><strong style={{color:"#f9fafb"}}>₹{fmt(preview.price)}</strong></div>
+                <div style={{display:"flex",justifyContent:"space-between"}}><span>Order value</span><span style={{color:"#f9fafb"}}>₹{fmt(preview.value)}</span></div>
+                <details style={{margin:"4px 0"}}>
+                  <summary style={{cursor:"pointer"}}>Charges ₹{preview.total_charges.toFixed(2)}</summary>
+                  {[["Brokerage","brokerage"],["STT","stt"],["Exchange","exchange"],["SEBI fee","sebi"],["Stamp duty","stamp"],["GST","gst"],["DP charge","dp"]].map(([l,k])=>(
+                    <div key={k} style={{display:"flex",justifyContent:"space-between",paddingLeft:12}}><span>{l}</span><span>₹{preview.charges[k].toFixed(2)}</span></div>
+                  ))}
+                  <div style={{fontSize:10,color:"#6b7280",paddingLeft:12,marginTop:2}}>Rates as of {preview.rates_as_of}</div>
+                </details>
+                <div style={{display:"flex",justifyContent:"space-between",borderTop:"1px solid #1f2937",paddingTop:4}}>
+                  <span>{tradeSide==="BUY"?"You pay":"You receive"}</span><strong style={{color:"#f9fafb"}}>₹{fmt(preview.net_amount)}</strong>
+                </div>
+                <div style={{display:"flex",justifyContent:"space-between"}}><span>Cash available</span><span>₹{fmt(cash)}</span></div>
+                {tradeSide==="BUY" && preview.net_amount > cash && <div role="alert" style={{color:"#f87171",marginTop:4}}>Not enough cash for this order.</div>}
               </div>
             )}
-            <div style={{display:"flex",gap:8}}><button style={S.btnG} onClick={()=>doTrade("BUY")}>BUY</button><button style={S.btnR} onClick={()=>doTrade("SELL")}>SELL</button></div>
+            <button style={tradeSide==="BUY"?S.btnG:S.btnR} onClick={()=>doTrade(tradeSide)}
+              disabled={!preview || (tradeSide==="BUY" && preview.net_amount > cash)}>
+              {tradeSide==="BUY"?"Buy":"Sell"} {tradeForm.quantity||""} {tradeForm.ticker}
+            </button>
           </Card>
           <Card title="Trade History">
             <table style={S.tbl}>
-              <thead><tr>{["Stock","Type","Qty","Price","Value","Date"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
+              <thead><tr>{["Stock","Type","Qty","Price","Value","Charges","Date"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
               <tbody>{trades.slice(0,15).map(t=>(
                 <tr key={t.trade_id}>
                   <td style={S.td}><span style={S.pill}>{t.ticker}</span></td>
@@ -450,6 +523,7 @@ export default function Dashboard({ user, onLogout }) {
                   <td style={S.td}>{t.quantity}</td>
                   <td style={S.td}>₹{fmt(t.price)}</td>
                   <td style={S.td}>₹{fmt(t.total_value)}</td>
+                  <td style={{...S.td,color:"#9ca3af"}}>₹{fmt(t.total_charges)}</td>
                   <td style={{...S.td,color:"#6b7280",fontSize:11}}>{new Date(t.traded_at).toLocaleDateString("en-IN")}</td>
                 </tr>
               ))}</tbody>
@@ -460,7 +534,7 @@ export default function Dashboard({ user, onLogout }) {
         {/* SIP */}
         {tab==="sip" && <div style={S.g2}>
           <Card title="Create SIP">
-            {[["Stock Ticker","ticker","RELIANCE"],["Monthly Amount (₹)","amount","5000"]].map(([l,k,ph])=>(
+            {[["Stock","ticker","RELIANCE"],["Amount per instalment (₹)","amount","5000"]].map(([l,k,ph])=>(
               <div key={k}><div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>{l}</div>
               <input style={S.inp} value={sipForm[k]} onChange={e=>setSipForm(f=>({...f,[k]:e.target.value}))} placeholder={ph}/></div>
             ))}
@@ -469,24 +543,30 @@ export default function Dashboard({ user, onLogout }) {
               {["DAILY","WEEKLY","MONTHLY","QUARTERLY"].map(o=><option key={o}>{o}</option>)}
             </select>
             <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Start Date</div>
-            <input style={S.inp} type="date" value={sipForm.start_date} onChange={e=>setSipForm(f=>({...f,start_date:e.target.value}))}/>
+            <input style={S.inp} type="date" min={new Date(Date.now()+330*60000).toISOString().slice(0,10)} value={sipForm.start_date} onChange={e=>setSipForm(f=>({...f,start_date:e.target.value}))}/>
+            <div style={{fontSize:11,color:"#6b7280",marginTop:-8,marginBottom:10}}>Each instalment buys whole shares at that day's price. If your cash runs short, that instalment is skipped.</div>
             <button style={S.btnP} onClick={doSip}>Start SIP</button>
           </Card>
-          <Card title="Active SIPs">
+          <Card title="Your SIPs">
             <table style={S.tbl}>
-              <thead><tr>{["Stock","Amount","Freq","Invested","Value","Return","Next Due"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
+              <thead><tr>{["Stock","Amount","Freq","Invested","Value","Gain","XIRR","Next","Last run",""].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
               <tbody>{sips.map(s=>(
-                <tr key={s.sip_id}>
+                <tr key={s.sip_id} style={{opacity:s.is_active?1:.55}}>
                   <td style={S.td}><span style={S.pill}>{s.ticker}</span></td>
                   <td style={S.td}>₹{parseFloat(s.amount).toLocaleString("en-IN")}</td>
-                  <td style={{...S.td,color:"#6b7280"}}>{s.frequency}</td>
-                  <td style={S.td}>₹{fmt(s.total_invested)}</td>
+                  <td style={{...S.td,color:"#6b7280"}}>{s.frequency.toLowerCase()}</td>
+                  <td style={S.td}>₹{fmt(s.invested)}</td>
                   <td style={S.td}>₹{fmt(s.current_value)}</td>
-                  <td style={{...S.td,...g(s.sip_return_pct)}}>{s.sip_return_pct}%</td>
-                  <td style={{...S.td,fontSize:11,color:"#6b7280"}}>{s.next_due}</td>
+                  <td style={{...S.td,...g(s.gain_pct)}}>{s.gain_pct}%</td>
+                  <td style={{...S.td,...(s.xirr_pct!=null?g(s.xirr_pct):{color:"#6b7280"})}} title={s.xirr_note||"Annualised return, counting when each instalment went in"}>{s.xirr_pct!=null?`${s.xirr_pct}%`:"—"}</td>
+                  <td style={{...S.td,fontSize:11,color:"#6b7280"}}>{s.is_active?s.next_due:"paused"}</td>
+                  <td style={{...S.td,fontSize:11,color:"#6b7280",maxWidth:180}}>{s.last_run_status||"—"}</td>
+                  <td style={S.td}><button onClick={async()=>{ try { await api.updateSip(pid, s.sip_id, !s.is_active); api.getSips(pid).then(setSips); } catch(e){ flash("❌ "+e.message); } }}
+                    style={{fontSize:11,padding:"3px 8px",background:"#1f2937",border:"1px solid #374151",borderRadius:6,color:"#9ca3af",cursor:"pointer"}}>{s.is_active?"Pause":"Resume"}</button></td>
                 </tr>
               ))}</tbody>
             </table>
+            {sips.length===0 && <div style={{fontSize:12,color:"#6b7280",padding:8}}>No SIPs yet.</div>}
           </Card>
         </div>}
 
@@ -548,10 +628,7 @@ export default function Dashboard({ user, onLogout }) {
             </select>
             <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Target Value (₹)</div>
             <input style={S.inp} value={alertForm.target_value} onChange={e=>setAlertForm(f=>({...f,target_value:e.target.value}))} placeholder="3000"/>
-            <div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>Notify Via</div>
-            <select style={S.sel} value={alertForm.notify_via} onChange={e=>setAlertForm(f=>({...f,notify_via:e.target.value}))}>
-              {["APP","SMS","EMAIL","WHATSAPP"].map(o=><option key={o}>{o}</option>)}
-            </select>
+            <div style={{fontSize:11,color:"#6b7280",marginBottom:10}}>Triggered alerts show in the list on the right.</div>
             <button style={S.btnP} onClick={doAlert}>Set Alert</button>
           </Card>
           <Card title="Active Alerts">
@@ -632,7 +709,8 @@ export default function Dashboard({ user, onLogout }) {
 
         {/* AI RESEARCH ASSISTANT (spec section 34) -- rule-based, routes to real
             app data. Not an LLM. See app/routers/research.py for the design note. */}
-        {tab==="research" && <Card title="💬 AI Research Assistant">
+        {tab==="research" && <Card title="💬 Research Assistant · research demo">
+          <ResearchNotice />
           <div style={{fontSize:11,color:"#6b7280",marginBottom:14,lineHeight:1.5}}>
             Ask about a stock, compare two stocks, ask about a sector's momentum,
             find high-volume stocks, or check your portfolio's risk. Answers are
@@ -706,11 +784,18 @@ export default function Dashboard({ user, onLogout }) {
 
 
         {tab==="analytics" && <>
-          {benchmark && <div style={S.g3}>
-            <Met label="Portfolio Return" value={`${(benchmark.portfolio_return_pct||0)>=0?"+":""}${benchmark.portfolio_return_pct}%`} color={(benchmark.portfolio_return_pct||0)>=0?"#10b981":"#ef4444"}/>
-            <Met label="Alpha vs NIFTY 50" value={`${(benchmark.alpha_vs_nifty||0)>=0?"+":""}${benchmark.alpha_vs_nifty}%`} color={(benchmark.alpha_vs_nifty||0)>=0?"#10b981":"#ef4444"}/>
-            <Met label="Holdings" value={portfolio?.summary?.holdings_count||0}/>
-          </div>}
+          {benchmark && <Card title="You vs the NIFTY 50">
+            <div style={S.g3}>
+              <Met label="Your XIRR" value={benchmark.portfolio?.xirr_pct!=null?`${benchmark.portfolio.xirr_pct}%`:"—"} color={(benchmark.portfolio?.xirr_pct||0)>=0?"#10b981":"#ef4444"}/>
+              <Met label="NIFTY 50, same cash flows" value={benchmark.nifty50_same_cash_flows?.xirr_pct!=null?`${benchmark.nifty50_same_cash_flows.xirr_pct}%`:"—"}/>
+              <Met label="Alpha" value={benchmark.alpha_pct!=null?`${benchmark.alpha_pct>=0?"+":""}${benchmark.alpha_pct}%`:"—"} color={(benchmark.alpha_pct||0)>=0?"#10b981":"#ef4444"}/>
+            </div>
+            <div style={{fontSize:12,color:"#9ca3af",marginTop:10}}>
+              Invested ₹{fmt(benchmark.portfolio?.invested)} · taken out ₹{fmt(benchmark.portfolio?.withdrawn)} · worth ₹{fmt(benchmark.portfolio?.current_value)} today
+              {benchmark.nifty50_same_cash_flows && <> · in the NIFTY 50 it would be ₹{fmt(benchmark.nifty50_same_cash_flows.current_value)}</>}
+            </div>
+            <div style={{fontSize:11,color:"#6b7280",marginTop:6}}>{benchmark.portfolio?.xirr_note || benchmark.explanation}</div>
+          </Card>}
           {dividends && <Card title="Dividend Calendar" right={<span style={{fontSize:11,color:"#10b981"}}>Projected ₹{parseFloat(dividends.total_projected_income||0).toLocaleString("en-IN")}</span>}>
             <table style={S.tbl}>
               <thead><tr>{["Stock","Shares","Div/Share","Income","Ex-Date","Pay Date","Type"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
@@ -732,26 +817,31 @@ export default function Dashboard({ user, onLogout }) {
         {/* P&L TAX */}
         {tab==="pnl" && pnl && <>
           <div style={S.g4}>
-            <Met label="STCG Gains" value={`₹${fmt(pnl.tax_summary?.stcg)}`} color="#f59e0b"/>
-            <Met label="LTCG Gains" value={`₹${fmt(pnl.tax_summary?.ltcg)}`} color="#10b981"/>
-            <Met label="STCG Tax @15%" value={`₹${fmt(pnl.tax_summary?.stcg_tax)}`} color="#ef4444"/>
-            <Met label="LTCG Tax @10%" value={`₹${fmt(pnl.tax_summary?.ltcg_tax)}`} color="#ef4444"/>
+            <Met label={`STCG (FY ${pnl.tax_summary?.financial_year ?? ""})`} value={`₹${fmt(pnl.tax_summary?.stcg)}`} color="#f59e0b"/>
+            <Met label={`LTCG (FY ${pnl.tax_summary?.financial_year ?? ""})`} value={`₹${fmt(pnl.tax_summary?.ltcg)}`} color="#10b981"/>
+            <Met label="STCG tax est. @20%" value={`₹${fmt(pnl.tax_summary?.stcg_tax)}`} color="#ef4444"/>
+            <Met label="LTCG tax est. @12.5% above ₹1.25L" value={`₹${fmt(pnl.tax_summary?.ltcg_tax)}`} color="#ef4444"/>
           </div>
-          <Card title="Realized Trades — Tax Report">
+          <Card title="Realised gains, all years" right={
+            <a href={api.taxCsvUrl(pid)} download style={{fontSize:11,padding:"4px 10px",background:"#1f2937",border:"1px solid #374151",borderRadius:6,color:"#c7d2fe",textDecoration:"none"}}>Download CSV (FY {pnl.tax_summary?.financial_year})</a>
+          }>
             <table style={S.tbl}>
-              <thead><tr>{["Stock","Qty","Sell Price","Value","Tax Type","STT","Date"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
-              <tbody>{(pnl.realized||[]).map((r,i)=>(
+              <thead><tr>{["Stock","Qty","Bought","Sold","Cost","Sale value","Gain","Type"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
+              <tbody>{[...(pnl.realized||[])].reverse().map((r,i)=>(
                 <tr key={i}>
                   <td style={S.td}><span style={S.pill}>{r.ticker}</span></td>
-                  <td style={S.td}>{r.quantity}</td>
-                  <td style={S.td}>₹{fmt(r.price)}</td>
-                  <td style={S.td}>₹{fmt(r.total_value)}</td>
-                  <td style={S.td}><span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:r.tax_type==="STCG"?"#78350f":"#065f46",color:r.tax_type==="STCG"?"#fcd34d":"#34d399"}}>{r.tax_type}</span></td>
-                  <td style={S.td}>₹{fmt(r.stt)}</td>
-                  <td style={{...S.td,fontSize:11,color:"#6b7280"}}>{new Date(r.traded_at).toLocaleDateString("en-IN")}</td>
+                  <td style={S.td}>{parseFloat(r.quantity)}</td>
+                  <td style={{...S.td,fontSize:11,color:"#6b7280"}}>{r.buy_date}</td>
+                  <td style={{...S.td,fontSize:11,color:"#6b7280"}}>{r.sell_date}</td>
+                  <td style={S.td}>₹{fmt(r.cost)}</td>
+                  <td style={S.td}>₹{fmt(r.proceeds)}</td>
+                  <td style={{...S.td,...g(parseFloat(r.gain))}}>₹{fmt(r.gain)}</td>
+                  <td style={S.td}><span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:r.term==="STCG"?"#78350f":"#065f46",color:r.term==="STCG"?"#fcd34d":"#34d399"}}>{r.term==="STCG"?"Short-term":"Long-term"}</span></td>
                 </tr>
               ))}</tbody>
             </table>
+            {(pnl.realized||[]).length===0 && <div style={{fontSize:12,color:"#6b7280",padding:8}}>No sales yet.</div>}
+            <div style={{fontSize:11,color:"#6b7280",marginTop:8}}>{pnl.tax_note} Costs include all charges except STT.</div>
           </Card>
         </>}
 

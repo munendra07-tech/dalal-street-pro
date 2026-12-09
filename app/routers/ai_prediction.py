@@ -1,7 +1,12 @@
-from fastapi import APIRouter, HTTPException
+import logging
+
+logger = logging.getLogger("dalal_street.api")
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.ml.predict_service import run_ai_prediction, PredictionError
 
+
+from app.security import limit as rate_limited
 
 router = APIRouter(
     prefix="/prediction/ai",
@@ -9,7 +14,8 @@ router = APIRouter(
 )
 
 
-@router.get("/{ticker}")
+# Each call trains a model, so limit it to keep one visitor from tying up the server.
+@router.get("/{ticker}", dependencies=[Depends(rate_limited("ai-prediction", 10, 60))])
 def ai_prediction(ticker: str):
     try:
         return run_ai_prediction(ticker)
@@ -18,5 +24,6 @@ def ai_prediction(ticker: str):
         # expected conditions, not server errors.
         status = 404 if "No market data" in str(e) else 400
         raise HTTPException(status_code=status, detail=str(e))
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"AI prediction error: {str(e)}")
+    except Exception:  # noqa: BLE001
+        logger.exception("AI prediction failed for %s", ticker)
+        raise HTTPException(status_code=500, detail="AI prediction failed. Please try again later.")

@@ -203,18 +203,15 @@ def print_backtest_results(results):
 
 if __name__ == "__main__":
 
-    import yfinance as yf
+    from app.providers import get_provider
 
-    ticker = "RELIANCE.NS"
+    ticker = "RELIANCE"
 
     print(
         f"Downloading historical data for {ticker}..."
     )
 
-    df = yf.Ticker(ticker).history(
-        period="5y",
-        auto_adjust=False
-    )
+    df = get_provider().get_history_period(ticker, "5y")
 
     print(
         f"Downloaded {len(df)} rows."

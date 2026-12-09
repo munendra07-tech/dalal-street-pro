@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Literal
 from app.database import query
 from app.auth import get_current_user
@@ -7,10 +7,10 @@ from app.auth import get_current_user
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 
 class AlertCreate(BaseModel):
-    ticker: str
+    ticker: str = Field(pattern=r"^[A-Za-z0-9&.\-]{1,20}$")
     alert_type: Literal["PRICE_ABOVE", "PRICE_BELOW", "PCT_CHANGE", "VOLUME_SPIKE"]
-    target_value: float
-    notify_via: str = "APP"
+    target_value: float = Field(gt=0, le=10_000_000)
+    notify_via: Literal["APP"] = "APP"  # alerts show in the app; email is not built yet
     is_recurring: bool = False
 
 @router.get("/")

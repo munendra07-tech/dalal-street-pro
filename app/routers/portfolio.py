@@ -1,25 +1,42 @@
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+import csv
+import io
+from datetime import timedelta
+
+from fastapi import APIRouter, HTTPException, Depends, Query, Response
+from pydantic import BaseModel, Field
 from typing import Literal, Optional
 from app.database import query
 from app.auth import get_current_user
+from app.authz import require_portfolio
+from app.services.tax import OversellError, Trade, financial_year, tax_report
+from app.services.charges import RATES_AS_OF, RATES_SOURCE, compute_charges
+from app.services.trading import TradeError, place_trade
+from app.providers import UnknownSymbolError, get_provider
+from app.providers.base import now_ist
+from app.services.returns import portfolio_returns, sip_returns
+from app.services.sips import due_date, instalment_index, trading_day
+from datetime import date
 
 router = APIRouter(prefix="/portfolio", tags=["Portfolio"])
 
+TICKER = r"^[A-Za-z0-9&.\-]{1,20}$"
+
+
 class TradeRequest(BaseModel):
-    ticker: str
+    ticker: str = Field(pattern=TICKER)
     trade_type: Literal["BUY", "SELL"]
-    product_type: Literal["CNC", "MIS", "NRML"] = "CNC"
+    product_type: Literal["CNC", "MIS"] = "CNC"
     order_type: Literal["MARKET", "LIMIT", "SL", "SL-M"] = "MARKET"
-    quantity: float
-    price: float
-    notes: Optional[str] = None
+    quantity: int = Field(gt=0, le=1_000_000)
+    # Only used as the limit for LIMIT orders. Market orders fill at the live price.
+    price: Optional[float] = Field(default=None, gt=0, le=10_000_000)
+    notes: Optional[str] = Field(default=None, max_length=500)
 
 class SIPRequest(BaseModel):
-    ticker: str
-    amount: float
+    ticker: str = Field(pattern=TICKER)
+    amount: float = Field(gt=0, le=10_000_000)
     frequency: Literal["DAILY", "WEEKLY", "MONTHLY", "QUARTERLY"] = "MONTHLY"
-    start_date: str
+    start_date: date
 
 @router.get("/all")
 def all_portfolios(user: dict = Depends(get_current_user)):
@@ -32,6 +49,7 @@ def all_portfolios(user: dict = Depends(get_current_user)):
 
 @router.get("/{portfolio_id}")
 def get_portfolio(portfolio_id: int, user: dict = Depends(get_current_user)):
+    require_portfolio(portfolio_id, user)
     holdings = query("SELECT * FROM v_portfolio_pnl WHERE portfolio_id=%s ORDER BY current_value DESC", (portfolio_id,), fetch=True)
     ti = sum(float(h["cost_basis"] or 0) for h in holdings)
     tv = sum(float(h["current_value"] or 0) for h in holdings)
@@ -46,53 +64,46 @@ def get_portfolio(portfolio_id: int, user: dict = Depends(get_current_user)):
         }
     }
 
+def _market_price(ticker: str) -> float:
+    try:
+        return get_provider().get_quote(ticker).price
+    except UnknownSymbolError:
+        raise HTTPException(404, f"Stock '{ticker.upper()}' not found")
+
+
+@router.get("/charges/preview")
+def preview_charges(ticker: str = Query(pattern=TICKER), trade_type: Literal["BUY", "SELL"] = "BUY",
+                    product_type: Literal["CNC", "MIS"] = "CNC", quantity: int = Query(gt=0, le=1_000_000),
+                    user: dict = Depends(get_current_user)):
+    """What a market order would cost right now, before placing it."""
+    price = _market_price(ticker)
+    c = compute_charges(trade_type, product_type, quantity, price)
+    value = round(quantity * price, 2)
+    return {
+        "ticker": ticker.upper(), "price": price, "quantity": quantity, "value": value,
+        "charges": c.to_dict(), "total_charges": float(c.total),
+        "net_amount": round(value + float(c.total) if trade_type == "BUY" else value - float(c.total), 2),
+        "cash": float(user["balance"]), "rates_as_of": RATES_AS_OF, "rates_source": RATES_SOURCE,
+    }
+
+
 @router.post("/{portfolio_id}/trade")
 def execute_trade(portfolio_id: int, trade: TradeRequest, user: dict = Depends(get_current_user)):
-    stocks = query("SELECT * FROM stocks WHERE ticker=%s", (trade.ticker.upper(),), fetch=True)
-    if not stocks:
-        raise HTTPException(404, f"Stock '{trade.ticker}' not found")
-    stock = stocks[0]
-    total = round(trade.quantity * trade.price, 2)
-    brokerage = min(round(total * 0.0003, 2), 20.0)
-    stt = round(total * 0.001, 2)
+    require_portfolio(portfolio_id, user)
+    try:
+        fill = place_trade(
+            user_id=user["user_id"], portfolio_id=portfolio_id, ticker=trade.ticker, side=trade.trade_type,
+            quantity=trade.quantity, market_price=_market_price(trade.ticker), product=trade.product_type,
+            order_type=trade.order_type, limit_price=trade.price, notes=trade.notes,
+        )
+    except TradeError as e:
+        raise HTTPException(e.status, str(e))
+    return fill.to_dict()
 
-    if trade.trade_type == "BUY":
-        existing = query("SELECT * FROM holdings WHERE portfolio_id=%s AND stock_id=%s", (portfolio_id, stock["stock_id"]), fetch=True)
-        if existing:
-            h = existing[0]
-            new_qty = float(h["quantity"]) + trade.quantity
-            new_avg = (float(h["quantity"]) * float(h["avg_buy_price"]) + total) / new_qty
-            query("UPDATE holdings SET quantity=%s, avg_buy_price=%s WHERE portfolio_id=%s AND stock_id=%s",
-                  (new_qty, round(new_avg, 2), portfolio_id, stock["stock_id"]))
-        else:
-            query("INSERT INTO holdings (portfolio_id, stock_id, quantity, avg_buy_price) VALUES (%s,%s,%s,%s)",
-                  (portfolio_id, stock["stock_id"], trade.quantity, trade.price))
-    else:
-        existing = query("SELECT * FROM holdings WHERE portfolio_id=%s AND stock_id=%s", (portfolio_id, stock["stock_id"]), fetch=True)
-        if not existing or float(existing[0]["quantity"]) < trade.quantity:
-            raise HTTPException(400, "Insufficient shares to sell")
-        new_qty = float(existing[0]["quantity"]) - trade.quantity
-        if new_qty == 0:
-            query("DELETE FROM holdings WHERE portfolio_id=%s AND stock_id=%s", (portfolio_id, stock["stock_id"]))
-        else:
-            query("UPDATE holdings SET quantity=%s WHERE portfolio_id=%s AND stock_id=%s", (new_qty, portfolio_id, stock["stock_id"]))
-
-    query(
-        "INSERT INTO trades (portfolio_id, stock_id, trade_type, product_type, order_type, quantity, price, brokerage, stt, notes) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-        (portfolio_id, stock["stock_id"], trade.trade_type, trade.product_type, trade.order_type,
-         trade.quantity, trade.price, brokerage, stt, trade.notes)
-    )
-    query(
-        "UPDATE alerts SET is_triggered=TRUE, triggered_at=NOW() WHERE stock_id=%s AND is_triggered=FALSE "
-        "AND ((alert_type='PRICE_ABOVE' AND %s>=target_value) OR (alert_type='PRICE_BELOW' AND %s<=target_value))",
-        (stock["stock_id"], trade.price, trade.price)
-    )
-    return {"message": f"{trade.trade_type} {trade.quantity} {trade.ticker.upper()} @ Rs{trade.price}",
-            "total": total, "brokerage": brokerage, "stt": stt}
 
 @router.get("/{portfolio_id}/trades")
 def trade_history(portfolio_id: int, user: dict = Depends(get_current_user)):
+    require_portfolio(portfolio_id, user)
     return query(
         "SELECT t.*, s.ticker, s.company, s.exchange FROM trades t JOIN stocks s ON t.stock_id=s.stock_id "
         "WHERE t.portfolio_id=%s ORDER BY t.traded_at DESC",
@@ -101,33 +112,147 @@ def trade_history(portfolio_id: int, user: dict = Depends(get_current_user)):
 
 @router.get("/{portfolio_id}/pnl")
 def pnl_report(portfolio_id: int, user: dict = Depends(get_current_user)):
+    require_portfolio(portfolio_id, user)
     unrealized = query("SELECT * FROM v_portfolio_pnl WHERE portfolio_id=%s", (portfolio_id,), fetch=True)
-    realized = query(
-        "SELECT s.ticker, t.trade_type, t.quantity, t.price, t.total_value, t.brokerage, t.stt, t.traded_at, "
-        "CASE WHEN DATEDIFF(NOW(),t.traded_at)<365 THEN 'STCG' ELSE 'LTCG' END AS tax_type "
+    rows = query(
+        "SELECT s.ticker, t.trade_type, t.product_type, t.quantity, t.price, "
+        "(t.total_charges - t.stt) AS deductible_charges, t.traded_at "
         "FROM trades t JOIN stocks s ON t.stock_id=s.stock_id "
-        "WHERE t.portfolio_id=%s AND t.trade_type='SELL' ORDER BY t.traded_at DESC",
+        "WHERE t.portfolio_id=%s ORDER BY t.traded_at ASC, t.trade_id ASC",
         (portfolio_id,), fetch=True
     )
-    stcg = sum(float(r["total_value"] or 0) for r in realized if r["tax_type"] == "STCG")
-    ltcg = sum(float(r["total_value"] or 0) for r in realized if r["tax_type"] == "LTCG")
+    trades = [
+        Trade(r["ticker"], r["trade_type"], r["quantity"], r["price"], r["traded_at"],
+              r["deductible_charges"] or 0, r["product_type"] or "CNC")
+        for r in rows
+    ]
+    try:
+        report = tax_report(trades)
+    except OversellError as e:
+        raise HTTPException(409, f"Trade history is inconsistent: {e}")
+
+    # Headline figures for the current financial year, kept under the old keys
+    # so the dashboard keeps working.
+    current = report["by_financial_year"].get(financial_year(date.today()), {})
     return {
-        "unrealized": unrealized, "realized": realized,
-        "tax_summary": {"stcg": round(stcg, 2), "ltcg": round(ltcg, 2),
-                        "stcg_tax": round(stcg * 0.15, 2), "ltcg_tax": round(ltcg * 0.10, 2)}
+        "unrealized": unrealized,
+        "realized": report["lots"],
+        "tax_summary": {
+            "financial_year": financial_year(date.today()),
+            "stcg": current.get("stcg_net", "0.00"),
+            "ltcg": current.get("ltcg_net", "0.00"),
+            "stcg_tax": current.get("stcg_tax", "0.00"),
+            "ltcg_tax": current.get("ltcg_tax", "0.00"),
+            "ltcg_exemption_used": current.get("ltcg_exemption_used", "0.00"),
+            "estimated_tax": current.get("estimated_tax", "0.00"),
+        },
+        "tax_by_financial_year": report["by_financial_year"],
+        "tax_note": report["note"],
     }
 
-@router.post("/{portfolio_id}/sip")
+@router.post("/{portfolio_id}/sip", status_code=201)
 def create_sip(portfolio_id: int, sip: SIPRequest, user: dict = Depends(get_current_user)):
-    stocks = query("SELECT * FROM stocks WHERE ticker=%s", (sip.ticker.upper(),), fetch=True)
+    require_portfolio(portfolio_id, user)
+    today = now_ist().date()
+    if sip.start_date < today:
+        # A start date in the past would buy at prices you already know.
+        raise HTTPException(422, "The start date can't be in the past.")
+    if sip.start_date > today + timedelta(days=366):
+        raise HTTPException(422, "Start within the next year.")
+    stocks = query("SELECT stock_id, ticker, current_price FROM stocks WHERE ticker=%s AND active = TRUE",
+                   (sip.ticker.upper(),), fetch=True)
     if not stocks:
         raise HTTPException(404, "Stock not found")
-    query(
+    first = trading_day(sip.start_date)
+    sip_id = query(
         "INSERT INTO sip_plans (portfolio_id, stock_id, amount, frequency, start_date, next_due) VALUES (%s,%s,%s,%s,%s,%s)",
-        (portfolio_id, stocks[0]["stock_id"], sip.amount, sip.frequency, sip.start_date, sip.start_date)
+        (portfolio_id, stocks[0]["stock_id"], sip.amount, sip.frequency, sip.start_date, first),
+        return_lastrowid=True,
     )
-    return {"message": f"SIP of Rs{sip.amount} created for {sip.ticker.upper()} ({sip.frequency})"}
+    note = ""
+    price = float(stocks[0]["current_price"] or 0)
+    if price and sip.amount < price:
+        note = f" Note: ₹{sip.amount:,.0f} is less than one share at today's price (₹{price:,.2f}), so it may buy nothing."
+    return {"sip_id": sip_id, "first_instalment": first.isoformat(),
+            "message": f"SIP of ₹{sip.amount:,.0f} {sip.frequency.lower()} in {sip.ticker.upper()} starts {first:%d %b %Y}.{note}"}
+
 
 @router.get("/{portfolio_id}/sip")
 def get_sips(portfolio_id: int, user: dict = Depends(get_current_user)):
-    return query("SELECT * FROM v_sip_performance WHERE portfolio_id=%s ORDER BY sip_return_pct DESC", (portfolio_id,), fetch=True)
+    require_portfolio(portfolio_id, user)
+    rows = sip_returns(portfolio_id)
+    # Older field names, so existing screens keep working.
+    for r in rows:
+        r["total_invested"] = r["invested"]
+        r["sip_return_pct"] = r["gain_pct"]
+        r["installments_done"] = r["instalments"]
+    return rows
+
+
+class SIPUpdate(BaseModel):
+    is_active: bool
+
+
+@router.patch("/{portfolio_id}/sip/{sip_id}")
+def update_sip(portfolio_id: int, sip_id: int, body: SIPUpdate, user: dict = Depends(get_current_user)):
+    """Pause or resume a SIP. Resuming doesn't buy the instalments missed while paused."""
+    require_portfolio(portfolio_id, user)
+    rows = query("SELECT * FROM sip_plans WHERE sip_id=%s AND portfolio_id=%s", (sip_id, portfolio_id), fetch=True)
+    if not rows:
+        raise HTTPException(404, "SIP not found")
+    sp = rows[0]
+    next_due = sp["next_due"]
+    if body.is_active and not sp["is_active"]:
+        today = now_ist().date()
+        n = instalment_index(sp["start_date"], sp["frequency"], next_due)
+        while next_due < today:  # skip what was missed while paused
+            n += 1
+            next_due = trading_day(due_date(sp["start_date"], sp["frequency"], n))
+    query("UPDATE sip_plans SET is_active=%s, next_due=%s WHERE sip_id=%s", (body.is_active, next_due, sip_id))
+    return {"sip_id": sip_id, "is_active": body.is_active, "next_due": next_due.isoformat()}
+
+
+@router.get("/{portfolio_id}/returns")
+def returns(portfolio_id: int, user: dict = Depends(get_current_user)):
+    """XIRR for the portfolio and each SIP, and the same cash flows invested in the NIFTY 50."""
+    require_portfolio(portfolio_id, user)
+    return portfolio_returns(portfolio_id)
+
+
+def _csv_cell(value) -> str:
+    """Spreadsheets run cells that start with = + - @ as formulas; text cells get a leading quote."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
+@router.get("/{portfolio_id}/tax-report.csv")
+def tax_report_csv(portfolio_id: int, fy: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+                   user: dict = Depends(get_current_user)):
+    """Realised gains for one financial year (default: the current one), as a CSV file."""
+    portfolio = require_portfolio(portfolio_id, user)
+    report = pnl_report(portfolio_id, user)
+    fy = fy or report["tax_summary"]["financial_year"]
+    lots = [l for l in report["realized"] if financial_year(date.fromisoformat(l["sell_date"])) == fy]
+    summary = report["tax_by_financial_year"].get(fy, {})
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([_csv_cell(f"Dalal Street Pro capital gains estimate, FY {fy}, portfolio: {portfolio['name']}")])
+    w.writerow(["Estimate before surcharge and 4% cess. Delivery trades only. Not tax advice."])
+    w.writerow([])
+    w.writerow(["Stock", "Quantity", "Buy date", "Sell date", "Cost incl. charges (Rs)", "Sale value after charges (Rs)",
+                "Gain (Rs)", "Type"])
+    for l in lots:
+        w.writerow([_csv_cell(l["ticker"]), l["quantity"], l["buy_date"], l["sell_date"], l["cost"], l["proceeds"],
+                    l["gain"], "Long-term" if l["term"] == "LTCG" else "Short-term"])
+    w.writerow([])
+    labels = {"stcg_net": "Net short-term gain", "ltcg_net": "Net long-term gain",
+              "ltcg_exemption_used": "LTCG exemption used", "taxable_stcg": "Taxable short-term gain",
+              "taxable_ltcg": "Taxable long-term gain", "stcg_tax": "Short-term tax", "ltcg_tax": "Long-term tax",
+              "estimated_tax": "Estimated tax", "unused_loss": "Loss not set off this year"}
+    for key, label in labels.items():
+        w.writerow([label, summary.get(key, "0.00")])
+    filename = f"capital-gains-FY{fy}-portfolio{portfolio_id}.csv"
+    return Response(content=buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})

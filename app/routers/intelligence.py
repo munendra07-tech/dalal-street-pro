@@ -1,3 +1,6 @@
+import logging
+
+logger = logging.getLogger("dalal_street.api")
 """
 News, sentiment, fundamentals, and market regime endpoints.
 Grouped in one router file since each is a thin read/trigger wrapper
@@ -15,14 +18,11 @@ router = APIRouter(tags=["Market Intelligence"])
 
 
 def _resolve_stock(ticker: str):
-    ticker = normalize_ticker(ticker)
-    rows = query("SELECT stock_id, ticker, company FROM stocks WHERE ticker = %s", (ticker,), fetch=True)
-    if rows:
-        return rows[0]
-    # Not in our universe yet -- create a minimal row so news/fundamentals
-    # can still be looked up on demand rather than hard-failing.
-    stock_id = get_or_create_stock(ticker)
-    return {"stock_id": stock_id, "ticker": ticker, "company": ticker}
+    try:
+        stock = get_or_create_stock(ticker)
+    except LookupError:
+        raise HTTPException(status_code=404, detail=f"Unknown stock: {normalize_ticker(ticker)}")
+    return {"stock_id": stock["stock_id"], "ticker": stock["ticker"], "company": stock["company"]}
 
 
 @router.get("/news/{ticker}")
@@ -32,8 +32,10 @@ def get_news(ticker: str, refresh: bool = False):
     if refresh:
         try:
             sync_news_for_stock(stock["stock_id"], stock["ticker"])
-        except Exception as e:  # noqa: BLE001
-            raise HTTPException(status_code=502, detail=f"News fetch failed: {e}")
+        except Exception:  # noqa: BLE001
+            # The error can contain the news API URL, which includes the API key: log it, don't return it.
+            logger.exception("News fetch failed for %s", stock["ticker"])
+            raise HTTPException(status_code=502, detail="News is unavailable right now.")
 
     rows = query(
         """

@@ -1,0 +1,52 @@
+# The whole app on your machine:   docker compose up --build
+# Then open http://localhost:8080 (API docs at http://localhost:8000/docs).
+#
+# Local use only: the passwords below are placeholders. For anything public,
+# set real secrets in .env (see .env.example) and APP_ENV=production.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: dalal_street_pro
+      POSTGRES_USER: dalal
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dalal_local_only}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dalal -d dalal_street_pro"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_USER: dalal
+      DB_PASSWORD: ${DB_PASSWORD:-dalal_local_only}
+      DB_NAME: dalal_street_pro
+      DB_SSLMODE: disable
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-}
+      DATA_PROVIDER: ${DATA_PROVIDER:-fake}
+      ENABLE_SCHEDULER: "true"
+      ENABLE_GUEST_LOGIN: "true"
+      ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      TRUST_PROXY: "true"
+      REFRESH_COOKIE_PATH: /api/auth
+    ports:
+      - "8000:8000"
+
+  web:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+
+volumes:
+  db_data:

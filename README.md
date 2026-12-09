@@ -1,151 +1,234 @@
 # 📈 Dalal Street Pro
 
-> A production-grade **Indian Stock Market Portfolio Tracker** — FastAPI + MySQL + React
+> A **paper-trading portfolio tracker for Indian stocks**: FastAPI, PostgreSQL and React. Trades fill at market prices with real NSE charges, SIPs run on schedule, and the tax report matches lots FIFO under the current STCG/LTCG rules. Prices come from a simulated market; tax figures are estimates, not tax advice.
 
+[![CI](https://github.com/munendra07-tech/dalal-street-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/munendra07-tech/dalal-street-pro/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?style=flat&logo=fastapi)](https://fastapi.tiangolo.com)
-[![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat&logo=mysql)](https://mysql.com)
-[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat&logo=react)](https://reactjs.org)
-[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=flat&logo=python)](https://python.org)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql)](https://www.postgresql.org)
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat&logo=react)](https://react.dev)
+
+**Try it:** open the site and pick a demo account (long-term investor, active trader or SIP investor). No sign-up needed; demo data resets every night.
 
 ---
 
 ## Features
 
-| Module | What it does |
+| Area | What it does |
 |---|---|
-| 🔐 JWT Auth | Register with PAN, bcrypt passwords, risk profile |
-| 💼 Portfolio | Live P&L via SQL VIEW, day gain tracking |
-| 🔄 Trade Engine | BUY/SELL with CNC/MIS/NRML, auto STT + brokerage |
-| 📅 SIP Planner | Daily/Weekly/Monthly/Quarterly SIPs with return tracking |
-| 🏦 Mutual Funds | NAV, 1Y/3Y/5Y returns, expense ratio, star rating |
-| 💰 Dividends | Ex-date calendar, income projection per holding |
-| 🔍 Stock Screener | Filter by P/E, P/B, dividend yield, sector, market cap |
-| 🆚 Benchmark | Portfolio vs NIFTY 50, alpha calculation |
-| 🚀 IPO Tracker | GMP, subscription, listing gain, upcoming IPOs |
-| 🧾 Tax Report | STCG (15%) / LTCG (10%) auto-classification |
-| 📡 Live Prices | Alpha Vantage real-time quotes, background DB sync |
-| 🔔 Smart Alerts | Price alerts via App, SMS, Email, WhatsApp |
-| ⭐ Watchlist | 52-week range, P/E, dividend yield tracking |
-| 🏛️ Market | NIFTY/SENSEX indices, top gainers/losers, news feed |
+| Trading | Market and limit orders filled at the live price, whole shares, cash checked, every trade in one locked transaction |
+| Charges | Brokerage, STT, NSE transaction charge, SEBI fee, stamp duty, GST and DP charge, shown before you confirm |
+| Portfolio | Holdings, live and day P&L, sector allocation |
+| SIPs | Daily, weekly, monthly or quarterly; run themselves, catch up missed instalments, skip when cash is short; pause and resume |
+| Returns | XIRR for the portfolio and each SIP, compared with the same cash flows in the NIFTY 50 (alpha) |
+| Tax | FIFO lot matching; STCG 20% and LTCG 12.5% above ₹1.25 lakh for sales from 23 July 2024 (15% and 10% before); loss set-off; CSV per financial year |
+| Market data | One switch: a simulated NSE market (default), live Fyers data or Yahoo Finance for private use |
+| Watchlist and alerts | 52-week range, P/E, dividend yield; price alerts shown in the app |
+| Accounts | Secure sign-in with httpOnly cookie sessions, CSRF protection, lockout, sign out everywhere |
+| Research demo | AI price prediction, AI screener and a research assistant, clearly labelled as experiments, not advice |
 
 ---
 
-## SQL Concepts Used
-
-| Concept | Where |
-|---|---|
-| `CREATE TABLE` + `FOREIGN KEY` | All 14 tables |
-| `ON DELETE CASCADE` | portfolios → holdings, trades |
-| `ENUM`, `CHECK`, `UNIQUE` | stocks, trades, alerts |
-| `GENERATED ALWAYS AS` | trades.total_value |
-| `ON UPDATE CURRENT_TIMESTAMP` | stocks.updated_at |
-| `VIEW` | v_portfolio_pnl, v_dividend_income, v_tax_report, v_sip_performance |
-| `INDEX` | 9 custom indexes |
-| `GROUP BY` + `HAVING` | Sector breakdown |
-| `WINDOW: RANK()` | Leaderboard |
-| `WINDOW: LAG()` | Price daily change |
-| `WINDOW: NTILE()` | Portfolio quartile |
-| `CTE (WITH)` | User wealth, sector ranking |
-| `CASE WHEN` | STCG vs LTCG classification |
-| `ON DUPLICATE KEY UPDATE` | Price history upsert |
-
----
-
-## Setup
-
-### Backend
+## Quick start (Docker)
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/dalal-street-pro.git
+git clone https://github.com/munendra07-tech/dalal-street-pro.git
 cd dalal-street-pro
+docker compose up --build
+```
+
+Open **http://localhost:8080** and pick a demo account. The first start creates the database, loads 5 years of simulated prices for 50 NSE stocks and builds the three demo accounts (about a minute). The API and its docs are at http://localhost:8000/docs.
+
+## Setup without Docker
+
+You need Python 3.11 or 3.12, Node 20 and PostgreSQL 14 or newer.
+
+```bash
+createdb dalal_street_pro         # or create it in your Postgres tool of choice
 
 python -m venv venv
-source venv/bin/activate       # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements-dev.txt
 
-cp .env.example .env           # Fill in DB password, SECRET_KEY, ALPHA_VANTAGE_KEY
+cp .env.example .env              # set the DB_* settings (or DATABASE_URL) and SECRET_KEY
+python -m scripts.migrate --seed  # creates every table, then loads the demo market
+uvicorn app.main:app --reload     # API on http://localhost:8000
 
-mysql -u root -p < sql/01_schema.sql
-mysql -u root -p < sql/02_seed.sql
-
-uvicorn app.main:app --reload
-# API  → http://localhost:8000
-# Docs → http://localhost:8000/docs
+cd frontend && npm install && npm run dev   # site on http://localhost:3000
 ```
 
-### Frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-# Dashboard → http://localhost:3000
-```
+`python -m scripts.migrate` is safe to run any time: it applies only the files in `sql/` that haven't run yet (tracked in `schema_migrations`), each in its own transaction. `--status` lists them. To change the schema, add the next numbered file, such as `sql/003_add_notes.sql`.
 
 ### Tests
 
 ```bash
-pytest tests/ -v
+pytest tests/test_tax.py tests/test_providers.py tests/test_demo.py tests/test_money.py   # 99 tests, no database
+pytest                                                                                   # all 180, needs the database
 ```
+
+GitHub Actions runs everything on every push: the unit tests, the migrations (twice, to prove they're repeatable), all 180 tests against PostgreSQL 16, the frontend build, and the full Docker stack.
+
+## Deploying
+
+The API runs from the `Dockerfile` (Railway, Render, Fly.io or any container host), the database is any PostgreSQL, and the site goes on [Vercel](https://vercel.com). The site reaches the API through Vercel's `/api` rewrite, so the browser sees one site and the session cookies stay first-party.
+
+**1. Database.** Any PostgreSQL 14+ works. Copy its connection string:
+
+| Host | Where to find it |
+|---|---|
+| Railway | Add a PostgreSQL service to the project; use `${{Postgres.DATABASE_URL}}` |
+| Supabase | Project → Connect → connection string (either the direct or the pooler string) |
+| Neon | Dashboard → Connection details |
+
+Hosted databases need SSL: make sure the string ends with `?sslmode=require`. Pooled (transaction-mode) strings work too: the app turns off server-side prepared statements, and stores times through `app_now()`, which doesn't depend on per-session settings.
+
+**2. API.** Deploy this repository with its `Dockerfile` and set:
+
+```
+APP_ENV=production
+SECRET_KEY=<python -c "import secrets; print(secrets.token_hex(32))">
+DATABASE_URL=<the connection string>
+ALLOWED_ORIGINS=https://<your-site>.vercel.app
+TRUST_PROXY=true
+REFRESH_COOKIE_PATH=/api/auth
+ENABLE_SCHEDULER=true
+DATA_PROVIDER=fake
+```
+
+Set the health check path to `/health` and give the service a public domain. On every start the container brings the database up to date and loads the demo market if it's missing. Run one instance: the rate limits and the scheduler live in the process.
+
+**3. Site.** In `frontend/vercel.json`, replace `YOUR-API-HOST` with the API's domain and commit. In Vercel, import the repository with **Root Directory** set to `frontend`.
+
+**4. Check it.**
+
+- `https://<your-site>.vercel.app/api/health` answers `{"status":"ok",...}`.
+- A demo account signs in, and a trade goes through.
+- `https://<api-domain>/docs` is hidden (404) in production.
+
+The public site must stay on `DATA_PROVIDER=fake`: broker and Yahoo data are for personal use only.
+
+## Market data
+
+All prices go through one interface (`app/providers/`). The `DATA_PROVIDER` setting picks the source:
+
+| Setting | Source | Use |
+|---|---|---|
+| `fake` (default) | Simulated NSE market: 50 stocks and the NIFTY 50, 2019 to today, moving during market hours | The public site. No key, no internet, the same numbers every run |
+| `fyers` | Live NSE data from your own [Fyers](https://fyers.in) account (free API) | Your own machine only |
+| `yahoo` | Yahoo Finance via `yfinance` | Private experiments only |
+
+Broker and Yahoo data are for personal use and may not be shown to other users of a website, which is why the public demo runs on simulated prices and shows a "Simulated prices" badge.
+
+### Using live Fyers data
+
+1. Open a Fyers account and create an app at [myapi.fyers.in](https://myapi.fyers.in/dashboard).
+2. Put `FYERS_APP_ID`, `FYERS_SECRET_KEY` and `FYERS_REDIRECT_URI` in `.env`, then `pip install fyers-apiv3`.
+3. Each trading day, run `python -m scripts.fyers_login` (Fyers tokens last one day).
+4. Start the API with `DATA_PROVIDER=fyers`. If the login has expired, price endpoints answer 503 with the command to run.
+
+## Trading rules
+
+The app behaves like a broker, with virtual cash:
+
+- **Prices:** market orders fill at the live price from the data provider; the page can't choose the price. Limit orders fill now if the market is at or better than the limit; orders that would wait, and stop-loss orders, aren't supported yet.
+- **Shares** are whole numbers. A buy needs enough cash for the value plus all charges; a sale needs the shares.
+- **Charges** follow Zerodha's published equity schedule (checked 9 December 2026, `app/services/charges.py`): zero brokerage on delivery (0.03% up to ₹20 intraday), STT, NSE transaction charge, SEBI fee, stamp duty, 18% GST and the DP charge on delivery sales. The order form shows the full breakdown before you place the order.
+- **One transaction per trade:** cash, holdings and the trade record change together, with the rows locked, so two requests at once can't spend the same cash or sell the same shares.
+- **SIPs** run at 9:20 am and 3:35 pm on weekdays. Each instalment buys whole shares at that day's price; missed instalments are caught up at their own day's prices; a short balance skips the instalment, like a bounced SIP. Start dates can't be in the past.
+- **Returns:** XIRR for the portfolio and each SIP, and the same cash flows invested in the NIFTY 50, which gives alpha (`/portfolio/{id}/returns`).
+- **Tax report:** FIFO lots with all charges except STT as costs, downloadable as CSV per financial year (`/portfolio/{id}/tax-report.csv?fy=2026-27`).
+
+## Security
+
+| Area | What the app does |
+|---|---|
+| Passwords | bcrypt (12 rounds). At least 10 characters with three of lowercase, uppercase, numbers and symbols; common passwords and passwords containing the username or email are refused |
+| Sessions | httpOnly cookies, so page scripts never see a token. 15-minute access token plus a 7-day refresh token that rotates on every use and is stored only as a SHA-256 hash. Reusing an old refresh token ends every session from that sign-in |
+| Signing out | "Sign out" ends this session; "Sign out of all devices" and changing the password end every session at once |
+| CSRF | Requests that change data must send `X-CSRF-Token` matching the `dsp_csrf` cookie; unknown `Origin` headers are refused; cookies are `SameSite=Lax` |
+| Brute force | 5 wrong passwords lock the account for 15 minutes; sign-in, sign-up, guest login and the AI endpoints are rate-limited per IP address. A wrong username and a wrong password get the same message and take the same time |
+| Access control | Every portfolio, trade, SIP, sector and dividend route checks that the data belongs to the signed-in user (someone else's ID gets 404). The leaderboard needs sign-in and masks other users' names |
+| Input | Quantities, prices, amounts, tickers and text lengths are bounded; request bodies over 1 MB are refused |
+| Headers | API: `Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS on HTTPS. Website: a strict CSP and the same headers through `frontend/vercel.json` |
+| Errors | Internal errors are logged on the server; the browser gets a plain message, never a stack trace or exception text |
+| Audit | Sign-ins, failures, lockouts, password changes and token reuse are written to `auth_events` (kept 90 days) |
+| Demo accounts | Can't be signed into with a password, can't change the password or sign out other visitors; `demo_` usernames are reserved |
+
+The rate limits are kept in the server's memory, which is right for one server process. If you run several, move them to Redis.
+
+## Guest demo
+
+The login page offers three demo accounts, no sign-up: a long-term investor, an active trader and a SIP investor. Their trades are built from the market's own prices and placed relative to today, so the tax report always shows the current financial year. A nightly job (00:30 IST) resets them. Set `ENABLE_GUEST_LOGIN=false` to turn this off.
 
 ---
 
-## Project Structure
+## AI features: research demo
+
+The AI prediction, AI screener and research assistant are experiments, kept to show ML work. Every screen that shows model output carries a "Research demo · Not advice" notice, and their API responses include an `X-Research-Disclaimer` header. They are not recommendations to buy or sell.
+
+## SQL in this project
+
+| Concept | Where |
+|---|---|
+| Foreign keys with `ON DELETE CASCADE` / `SET NULL` | portfolios → holdings, trades, SIPs; news → stocks |
+| `CHECK` constraints | trade sides and order types, positive quantities and prices, cash never negative |
+| Generated column | `trades.total_value` |
+| Triggers | `updated_at` kept current on users, stocks, funds |
+| SQL functions | `app_now()`, `app_today()`: India time whatever the connection's time zone |
+| Partial and expression indexes | due SIPs (`WHERE is_active`), case-insensitive usernames (`LOWER(username)`) |
+| Views | `v_portfolio_pnl`, `v_dividend_income`, `v_sip_performance` |
+| Upserts | `INSERT ... ON CONFLICT DO UPDATE` for prices and fundamentals |
+| `UPDATE ... FROM` | 52-week highs and lows from price history |
+| Row locks | `SELECT ... FOR UPDATE` so concurrent trades can't overspend or oversell |
+| Window functions | `RANK()` leaderboard, `NTILE()` quartiles, `LAG()` daily change, moving averages in the screener |
+| CTEs | leaderboard, sector ranking, screener scores |
+| Transactional migrations | each `sql/NNN_*.sql` file applies all-or-nothing |
+
+`sql/practice_queries.sql` has 12 example queries against the schema.
+
+## Project structure
 
 ```
 dalal-street-pro/
-├── sql/
-│   ├── 01_schema.sql    # 14 tables, 4 views, 9 indexes
-│   ├── 02_seed.sql      # 20 NSE stocks, 8 MFs, real IPOs
-│   └── 03_queries.sql   # 12 practice queries
 ├── app/
-│   ├── main.py          # FastAPI entry point
-│   ├── auth.py          # JWT + bcrypt
-│   ├── database.py      # MySQL connection pool
-│   └── routers/
-│       ├── auth.py      # /auth/*
-│       ├── portfolio.py # /portfolio/* (holdings, trades, SIP, P&L)
-│       ├── stocks.py    # /stocks/* (list, screener, history)
-│       ├── analytics.py # /analytics/* (leaderboard, benchmark, dividends)
-│       ├── watchlist.py # /watchlist/
-│       ├── alerts.py    # /alerts/
-│       ├── ipo.py       # /ipo/
-│       ├── mutualfunds.py # /mf/
-│       └── live.py      # /live/* (Alpha Vantage)
+│   ├── main.py              # FastAPI app, security headers, CSRF and origin checks, /health
+│   ├── auth.py              # sign-up, sign-in, refresh, sign-out, password change, guest demo
+│   ├── security.py          # passwords, tokens, cookies, rate limits, audit log
+│   ├── authz.py             # ownership checks (a portfolio must belong to you)
+│   ├── database.py          # PostgreSQL pool (psycopg 3), query helpers, transactions
+│   ├── demo.py              # the three demo accounts
+│   ├── scheduler.py         # prices, SIPs, demo reset, cleanup
+│   ├── providers/           # market data: base interface, simulated market, Fyers, Yahoo
+│   ├── services/            # trading, charges, SIPs, returns (XIRR), tax, fundamentals, regime
+│   ├── jobs/                # price refresh jobs
+│   ├── ml/                  # research-demo models
+│   └── routers/             # portfolio, stocks, analytics, watchlist, alerts, live, screener, ...
 ├── frontend/
-│   ├── src/
-│   │   ├── App.jsx
-│   │   ├── pages/
-│   │   │   ├── Login.jsx       # Register + login
-│   │   │   └── Dashboard.jsx   # 12 feature tabs
-│   │   └── services/api.js     # All API calls
-│   ├── package.json
-│   └── vite.config.js
-├── tests/
-│   └── test_api.py      # 15 pytest tests
-├── requirements.txt
-├── .env.example
-└── README.md
+│   ├── src/                 # React app: Login, Dashboard, AccountPanel, StockDetail, ...
+│   ├── nginx.conf           # serves the site and proxies /api (Docker)
+│   └── vercel.json          # /api rewrite and security headers (Vercel)
+├── sql/
+│   ├── 001_schema.sql       # tables, constraints, indexes, triggers, views
+│   ├── 002_reference_data.sql
+│   └── practice_queries.sql
+├── scripts/
+│   ├── migrate.py           # applies new sql/ files; --seed loads demo data
+│   ├── seed_demo.py         # simulated market, dividends, demo accounts
+│   └── fyers_login.py       # daily Fyers sign-in
+├── tests/                   # 180 tests: tax, charges, XIRR, providers, demo, trading, security, API
+├── Dockerfile               # API image
+├── docker-compose.yml       # PostgreSQL + API + site
+└── .github/workflows/ci.yml
 ```
 
----
-
-## What makes this stand out on GitHub
-
-- Real Indian market data — 20 NSE/BSE stocks, actual IPOs (Swiggy, Hexaware, Ather)
-- 14 SQL tables with proper relationships, constraints, indexes
-- 4 SQL Views calculating P&L, dividends, tax, SIP performance live
-- Window functions RANK(), LAG(), NTILE() used in real analytical queries
-- Full-stack — working REST API + React dashboard + 15 automated tests
-- India-specific — STCG/LTCG tax rules, STT, CNC/MIS/NRML order types, INR formatting, PAN
-
-## Tech Stack
+## Tech stack
 
 | Layer | Technology |
 |---|---|
-| API | FastAPI + Uvicorn |
-| Database | MySQL 8.0 (raw SQL, connection pool) |
-| Auth | JWT (python-jose) + bcrypt (passlib) |
-| Live Prices | Alpha Vantage API (httpx async) |
-| Frontend | React 18 + Vite + Recharts |
-| Testing | pytest + FastAPI TestClient |
+| API | FastAPI, Uvicorn, APScheduler |
+| Database | PostgreSQL 16 (raw SQL, psycopg 3 connection pool) |
+| Auth | JWT in httpOnly cookies (python-jose), bcrypt (passlib) |
+| Market data | Simulated market (default) · Fyers API v3 · yfinance |
+| Frontend | React 18, Vite, Recharts |
+| Testing | pytest, FastAPI TestClient |
+| Delivery | Docker, docker compose, GitHub Actions, Vercel |

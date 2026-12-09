@@ -1,6 +1,7 @@
 fastapi==0.111.0
 uvicorn[standard]==0.29.0
-mysql-connector-python==8.3.0
+psycopg[binary]==3.2.13
+psycopg-pool==3.2.8
 python-dotenv==1.0.1
 pydantic==2.7.1
 python-jose[cryptography]==3.3.0
@@ -23,3 +24,6 @@ yfinance==1.5.2
 # Disabled by default (ENABLE_SCHEDULER unset) -- safe to install even
 # if you don't turn the scheduler on yet.
 apscheduler==3.10.4
+
+# Optional: live data from your own Fyers account (DATA_PROVIDER=fyers)
+# fyers-apiv3

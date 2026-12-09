@@ -1,4 +1,4 @@
-USE dalal_street_pro;
+-- Practice queries against the Dalal Street Pro schema (PostgreSQL). Not a migration.
 
 -- 1. Live portfolio P&L using VIEW
 SELECT ticker, company, quantity, avg_buy_price, current_price, current_value, unrealized_pnl, pnl_pct, day_pnl
@@ -31,8 +31,12 @@ WITH sector_pnl AS (
 )
 SELECT *, RANK() OVER (ORDER BY avg_pnl_pct DESC) AS sector_rank FROM sector_pnl;
 
--- 6. STCG / LTCG tax classification
-SELECT username, ticker, sell_price, total_value, traded_at, tax_type FROM v_tax_report ORDER BY traded_at DESC;
+-- 6. What trading costs: charges as a share of traded value, by product and side.
+--    (STCG/LTCG needs FIFO lot matching, which app/services/tax.py does in Python.)
+SELECT product_type, trade_type, COUNT(*) AS trades,
+       SUM(total_value) AS traded_value, SUM(stt) AS stt, SUM(total_charges) AS all_charges,
+       ROUND(SUM(total_charges) / NULLIF(SUM(total_value), 0) * 100, 3) AS charges_pct
+FROM trades GROUP BY product_type, trade_type ORDER BY product_type, trade_type;
 
 -- 7. SIP performance
 SELECT ticker, company, total_invested, current_value, sip_pnl, sip_return_pct, next_due
