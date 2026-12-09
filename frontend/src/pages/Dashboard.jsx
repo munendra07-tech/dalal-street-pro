@@ -3,6 +3,7 @@ import { api } from "../services/api";
 import StockDetail from "../components/StockDetail";
 import ResearchNotice from "../components/ResearchNotice";
 import AccountPanel from "../components/AccountPanel";
+import SipVsLumpSum from "../components/SipVsLumpSum";
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 const COLORS = ["#6366f1","#10b981","#f59e0b","#ef4444","#8b5cf6","#06b6d4","#f97316","#84cc16"];
@@ -532,7 +533,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
         </div>}
 
         {/* SIP */}
-        {tab==="sip" && <div style={S.g2}>
+        {tab==="sip" && <><div style={S.g2}>
           <Card title="Create SIP">
             {[["Stock","ticker","RELIANCE"],["Amount per instalment (₹)","amount","5000"]].map(([l,k,ph])=>(
               <div key={k}><div style={{fontSize:11,color:"#9ca3af",marginBottom:4}}>{l}</div>
@@ -568,7 +569,9 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
             </table>
             {sips.length===0 && <div style={{fontSize:12,color:"#6b7280",padding:8}}>No SIPs yet.</div>}
           </Card>
-        </div>}
+        </div>
+        <SipVsLumpSum/>
+        </>}
 
         {/* MUTUAL FUNDS */}
         {tab==="mf" && <Card title="Mutual Fund Holdings">
