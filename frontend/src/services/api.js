@@ -53,7 +53,10 @@ async function send(path, opts) {
   }
   if (UNSAFE.has(method)) headers["X-CSRF-Token"] = readCookie("dsp_csrf") || csrfFallback;
   try {
-    return await fetch(`${BASE}${path}`, { ...opts, method, headers, credentials: "include" });
+    // No trailing slash: the site's /api proxy on Vercel answers 404 to "/stocks/", and the
+    // API answers "/stocks" the same as "/stocks/".
+    const clean = path.replace(/(.)\/(\?|$)/, "$1$2");
+    return await fetch(`${BASE}${clean}`, { ...opts, method, headers, credentials: "include" });
   } catch {
     throw new ApiError(0, null);
   }

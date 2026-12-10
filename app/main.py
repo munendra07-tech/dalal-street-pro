@@ -138,6 +138,20 @@ def _deny(status: int, detail: str, request: Request):
     return response
 
 
+# Addresses like /stocks/ also answer as /stocks, inside the app, with no redirect.
+# A redirect would send the browser to this server's own address, which the site's
+# /api proxy (and its CSP) can't follow; and Vercel's proxy drops trailing slashes.
+_SLASH_PATHS = None
+
+
+def _slash_paths():
+    global _SLASH_PATHS
+    if _SLASH_PATHS is None:
+        _SLASH_PATHS = {r.path for r in app.routes
+                        if getattr(r, "path", "").endswith("/") and len(r.path) > 1 and "{" not in r.path}
+    return _SLASH_PATHS
+
+
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     if request.method in UNSAFE_METHODS:
@@ -156,6 +170,10 @@ async def security_middleware(request: Request, call_next):
         uses_bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
         if uses_cookie and not uses_bearer and request.url.path not in CSRF_EXEMPT and not csrf_ok(request):
             return _deny(403, "Security check failed. Refresh the page and try again.", request)
+
+    path = request.scope["path"]
+    if not path.endswith("/") and path + "/" in _slash_paths():
+        request.scope["path"] = path + "/"
 
     response = await call_next(request)
 
