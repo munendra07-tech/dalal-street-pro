@@ -12,6 +12,14 @@
 
 **Try it:** open the site and pick a demo account (long-term investor, active trader or SIP investor). No sign-up needed; demo data resets every night. The API runs on a free plan, so if nobody has visited for a while the first load can take about a minute.
 
+### 🎬 Demo video (51 seconds, with sound)
+
+<!-- To add the video: edit this file on GitHub, put the cursor on the empty line below this comment,
+     and drag dalal-street-pro-demo-v2.mp4 into the editor. GitHub uploads it and puts a link there
+     that plays as a video on this page. Then delete this comment and commit. -->
+
+*A narrated tour: the 3D market city, the demo portfolio, every charge shown before you buy, SIP vs lump sum, and P&L and tax. Simulated prices, no real money, not investment advice.*
+
 ![Landing page: 50 NSE stocks as a 3D city, tower height = today's move](docs/screenshots/landing-3d.png)
 *The landing page: every NSE stock is a tower; taller means a bigger move today, green up, red down.*
 
