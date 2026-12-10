@@ -12,14 +12,17 @@
 
 **Try it:** open the site and pick a demo account (long-term investor, active trader or SIP investor). No sign-up needed; demo data resets every night. The API runs on a free plan, so if nobody has visited for a while the first load can take about a minute.
 
-![Dashboard: summary cards and holdings with live and day P&L](docs/screenshots/dashboard.png)
-*Dashboard of the long-term investor demo: invested amount, current value, P&L and holdings.*
+![Landing page: 50 NSE stocks as a 3D city, tower height = today's move](docs/screenshots/landing-3d.png)
+*The landing page: every NSE stock is a tower; taller means a bigger move today, green up, red down.*
+
+![Dashboard: summary cards, 3D portfolio skyline and holdings](docs/screenshots/dashboard.png)
+*Dashboard of the long-term investor demo: invested amount, current value, P&L, a 3D skyline of the holdings (height = value) and the holdings table.*
 
 ![Order form with the full NSE charges breakdown before confirming](docs/screenshots/order-charges.png)
 *Placing an order: every charge (STT, exchange, SEBI fee, stamp duty, GST, DP) is shown before you confirm.*
 
-![SIP list with XIRR, and the portfolio's XIRR compared with the NIFTY 50](docs/screenshots/sip-returns.png)
-*SIPs with their own XIRR, and the portfolio's return against the same cash flows invested in the NIFTY 50.*
+![SIP list with each SIP's XIRR, and the SIP vs lump sum comparison chart](docs/screenshots/sip-returns.png)
+*The SIP investor demo: each SIP with its own XIRR, and "SIP vs lump sum: what if?" for ₹5,000 a month in RELIANCE over 5 years.*
 
 ### How the live demo is put together
 
@@ -163,6 +166,8 @@ The app behaves like a broker, with virtual cash:
 - **SIPs** run at 9:20 am and 3:35 pm on weekdays. Each instalment buys whole shares at that day's price; missed instalments are caught up at their own day's prices; a short balance skips the instalment, like a bounced SIP. Start dates can't be in the past.
 - **Returns:** XIRR for the portfolio and each SIP, and the same cash flows invested in the NIFTY 50, which gives alpha (`/portfolio/{id}/returns`).
 - **Tax report:** FIFO lots with all charges except STT as costs, downloadable as CSV per financial year (`/portfolio/{id}/tax-report.csv?fy=2026-27`).
+
+Where each rate and formula comes from, and when it was last checked, is in **[docs/calculations.md](docs/calculations.md)**. The tax estimate's rules have not been re-checked against the Income-tax Act, 2025, which took effect on 1 April 2026.
 
 ## Security
 
