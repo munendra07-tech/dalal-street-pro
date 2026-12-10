@@ -89,6 +89,27 @@ def _qty_for(amount: float, price: float) -> int:
     return max(1, int(amount // price))
 
 
+SIP_DEMO_INSTALMENTS = 36
+
+
+def sip_demo_schedule(today: date) -> tuple[date, list[date], date]:
+    """The SIP demo's schedule: (start date, the 36 instalment days, next due day).
+
+    The start date is the planned one, not the first trading day: if it falls on
+    a weekend, the first buy moves to Monday but the schedule keeps its own day
+    of the month. Anchoring on the moved date shifted every later instalment and
+    could put the next one in the past, which made the first SIP run buy a
+    "missed" instalment a day after the last demo buy.
+    """
+    from app.services.sips import due_date, trading_day
+
+    last = today - timedelta(days=10)
+    start = due_date(last, "MONTHLY", -(SIP_DEMO_INSTALMENTS - 1))
+    days = [trading_day(due_date(start, "MONTHLY", n)) for n in range(SIP_DEMO_INSTALMENTS)]
+    next_due = trading_day(due_date(start, "MONTHLY", SIP_DEMO_INSTALMENTS))
+    return start, days, next_due
+
+
 def build_trades(profile: str, today: date | None = None) -> list[DemoTrade]:
     """The trade list for a profile, oldest first. Pure apart from reading prices."""
     today = today or now_ist().date()
@@ -131,13 +152,9 @@ def build_trades(profile: str, today: date | None = None) -> list[DemoTrade]:
         buy("TATAMOTORS", 25, 120_000)
         buy("BEL", 10, 100_000)
     elif profile == "sip":
-        # 36 monthly instalments on the SIP's own schedule, the last one 10 days ago.
-        from app.services.sips import due_date, trading_day
-
-        last = today - timedelta(days=10)
-        start = due_date(last, "MONTHLY", -35)
-        for n in range(36):
-            day = trading_day(due_date(start, "MONTHLY", n))
+        # 36 monthly instalments on the SIP's own schedule, the last one about 10 days ago.
+        _, days, _ = sip_demo_schedule(today)
+        for day in days:
             for ticker, amount in (("HDFCBANK", 5_000), ("NESTLEIND", 4_000), ("POWERGRID", 3_000)):
                 buy(ticker, (today - day).days, amount)
         sell_part("POWERGRID", 60, 0.25)  # part withdrawal, mostly long-term
@@ -177,7 +194,8 @@ def reset_account(profile_key: str) -> int:
     from app.security import hash_password
 
     p = PROFILES[profile_key]
-    trades = build_trades(profile_key)
+    today = now_ist().date()
+    trades = build_trades(profile_key, today)
     stocks = {r["ticker"]: r["stock_id"] for r in query("SELECT stock_id, ticker FROM stocks", fetch=True)}
     missing = sorted({t.ticker for t in trades} - stocks.keys())
     if missing:
@@ -230,17 +248,14 @@ def reset_account(profile_key: str) -> int:
 
     if profile_key == "sip":
         sip_trades = [t for t in trades if t.side == "BUY"]
+        start, _, nxt = sip_demo_schedule(today)
         for ticker, amount in (("HDFCBANK", 5_000), ("NESTLEIND", 4_000), ("POWERGRID", 3_000)):
             mine = [t for t in sip_trades if t.ticker == ticker]
             invested = sum(t.quantity * t.price for t in mine)
-            # Next instalment on the SIP's own monthly schedule, after the last demo buy.
-            from app.services.sips import due_date, instalment_index, trading_day
-            nxt = trading_day(due_date(mine[0].day, "MONTHLY",
-                                       instalment_index(mine[0].day, "MONTHLY", mine[-1].day + timedelta(days=1))))
             sip_id = query(
                 "INSERT INTO sip_plans (portfolio_id, stock_id, amount, frequency, start_date, next_due, total_invested, "
                 "units_purchased, installments_done) VALUES (%s,%s,%s,'MONTHLY',%s,%s,%s,%s,%s)",
-                (pid, stocks[ticker], amount, mine[0].day, nxt, round(invested, 2), sum(t.quantity for t in mine), len(mine)),
+                (pid, stocks[ticker], amount, start, nxt, round(invested, 2), sum(t.quantity for t in mine), len(mine)),
                 return_lastrowid=True,
             )
             # Every buy in this demo profile is a SIP instalment: link them so per-SIP XIRR works.

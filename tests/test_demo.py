@@ -2,7 +2,7 @@
 
 Run: pytest tests/test_demo.py -v
 """
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -68,3 +68,43 @@ def test_holdings_match_fifo_remainder():
 def test_demo_uses_real_delivery_charges():
     c = charges("BUY", 100, 100.0)  # Rs 10,000 delivery buy
     assert float(c.brokerage) == 0 and float(c.stt) == 10.0 and float(c.stamp) == 1.5
+
+
+# --- SIP demo schedule and the start-up catch-up -----------------------------
+
+def test_sip_demo_next_instalment_is_never_in_the_past():
+    # Every reset day for two years: weekend start dates used to shift the
+    # schedule and put the next instalment in the past (a double buy).
+    from app.demo import SIP_DEMO_INSTALMENTS, sip_demo_schedule
+
+    day = date(2026, 1, 1)
+    for _ in range(730):
+        start, days, next_due = sip_demo_schedule(day)
+        assert len(days) == SIP_DEMO_INSTALMENTS
+        assert days == sorted(days) and days[-1] < day
+        assert next_due > day, (day, next_due)
+        assert (next_due - days[-1]).days >= 25, (day, days[-1], next_due)
+        assert all(d.weekday() < 5 for d in days + [next_due])
+        day += timedelta(days=1)
+
+
+def test_sip_demo_schedule_is_the_sip_engines_schedule():
+    # The stored start date must give the same instalment days the SIP engine uses.
+    from app.demo import sip_demo_schedule
+    from app.services.sips import instalment_index, schedule
+
+    for day in (date(2026, 12, 10), date(2027, 3, 5), date(2026, 8, 31)):
+        start, days, next_due = sip_demo_schedule(day)
+        assert schedule(start, "MONTHLY", len(days) + 1) == days + [next_due]
+        assert instalment_index(start, "MONTHLY", next_due) == len(days)
+
+
+def test_sip_catch_up_only_after_the_morning_run_on_weekdays():
+    from app.scheduler import sip_catch_up_due
+
+    thu = datetime(2026, 12, 10)
+    assert sip_catch_up_due(thu.replace(hour=9, minute=20))
+    assert sip_catch_up_due(thu.replace(hour=20, minute=45))
+    assert not sip_catch_up_due(thu.replace(hour=9, minute=19))
+    assert not sip_catch_up_due(datetime(2026, 12, 12, 12, 0))  # Saturday
+    assert not sip_catch_up_due(datetime(2026, 12, 13, 12, 0))  # Sunday
