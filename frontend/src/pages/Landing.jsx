@@ -24,6 +24,7 @@ function useWide() {
 export default function Landing({ onSignIn, onLogin }) {
   const [stocks, setStocks] = useState([]);
   const [waking, setWaking] = useState(false);
+  const [loadErr, setLoadErr] = useState(false);
   const [sel, setSel] = useState(null);
   const [still, setStill] = useState(prefersReducedMotion());
   const [flat, setFlat] = useState(false);
@@ -42,7 +43,12 @@ export default function Landing({ onSignIn, onLogin }) {
     let alive = true, timer;
     const load = () => api.getStocks()
       .then(list => { if (!alive) return; setWaking(false); setStocks(list.filter(s => s.current_price).slice(0, 60)); })
-      .catch(() => { if (!alive) return; setWaking(true); timer = setTimeout(load, 5000); });
+      .catch(e => {
+        if (!alive) return;
+        // Only a sleeping or overloaded server is worth waiting for; a 4xx will not fix itself.
+        if (e.status > 0 && e.status < 500) { setLoadErr(true); return; }
+        setWaking(true); timer = setTimeout(load, 5000);
+      });
     load();
     api.guestProfiles().then(g => alive && setProfiles(g.enabled ? g.profiles : [])).catch(() => {});
     return () => { alive = false; clearTimeout(timer); };
@@ -111,7 +117,7 @@ export default function Landing({ onSignIn, onLogin }) {
 
           <div className="stage" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
             {stocks.length === 0 ? (
-              <div className="stage-wait" role="status">{waking ? "Waking up the market… the free server takes up to a minute." : "Loading the market…"}</div>
+              <div className="stage-wait" role="status">{loadErr ? "The market could not be loaded. You can still enter the demo." : waking ? "Waking up the market… the free server takes up to a minute." : "Loading the market…"}</div>
             ) : wide ? (
               <Suspense fallback={<div className="stage-wait" role="status">Building the city…</div>}>
                 <City3D stocks={stocks} selected={pick} onSelect={setSel} control={control} />
