@@ -1,0 +1,55 @@
+# Checks the LIVE site after each production deploy and once a day.
+# CI tests the code; this tests the deployed pieces together (Vercel site,
+# its /api proxy, the Render API, the database). Read-only: it signs nobody
+# in and changes no data.
+name: Smoke test live site
+
+on:
+  deployment_status:      # Vercel reports each deploy to GitHub
+  schedule:
+    - cron: "30 4 * * *"  # 10:00 IST, inside the keep-awake window
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name != 'deployment_status' ||
+      (github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SITE: https://dalal-street-pro.vercel.app
+    steps:
+      - name: Wake the API (a free server can take about a minute)
+        run: curl -fsS --retry 5 --retry-delay 20 --retry-all-errors --max-time 90 "$SITE/api/health"
+
+      - name: Check the site and its API proxy
+        run: |
+          fail=0
+          check() {  # check <path> <expected status> [text the body must contain]
+            body=$(mktemp)
+            code=$(curl -sS -o "$body" -w '%{http_code}' --max-time 60 "$SITE$1")
+            if [ "$code" != "$2" ]; then
+              echo "FAIL $1: got $code, expected $2"; head -c 200 "$body"; echo; fail=1
+            elif [ -n "$3" ] && ! grep -q "$3" "$body"; then
+              echo "FAIL $1: answer has no '$3'"; head -c 200 "$body"; echo; fail=1
+            else
+              echo "ok   $1 ($code)"
+            fi
+          }
+          # The same addresses the site itself uses.
+          check /                        200 'id="root"'
+          check /api/health              200
+          check /api/stocks/             200 '"ticker"'
+          check /api/stocks/top-gainers  200 '"ticker"'
+          check /api/auth/guest/profiles 200
+          check /api/mf/                 200
+          check /api/ipo/                200
+          # Signed-out pages must reach the API (401), not stop at the proxy (404).
+          check /api/auth/me             401
+          check /api/watchlist/          401
+          check /api/alerts/             401
+          exit $fail

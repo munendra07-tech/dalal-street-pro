@@ -25,6 +25,18 @@ def test_list_stocks():
     assert r.status_code == 200
     assert isinstance(r.json(), list)
 
+def test_list_addresses_work_without_the_slash():
+    # The site's proxy can only send /stocks, not /stocks/: answer it directly, never redirect.
+    r = client.get("/stocks", follow_redirects=False)
+    assert r.status_code == 200
+    assert isinstance(r.json(), list)
+    r = client.get("/stocks?exchange=NSE", follow_redirects=False)
+    assert r.status_code == 200
+    # Signed-out list addresses say 401, not 307.
+    assert client.get("/watchlist", follow_redirects=False).status_code == 401
+    # Unknown addresses are still 404.
+    assert client.get("/nothing-here", follow_redirects=False).status_code == 404
+
 def test_stock_by_ticker():
     r = client.get("/stocks/RELIANCE")
     assert r.status_code == 200

@@ -946,6 +946,13 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
         </Card>}
       </div>
 
+      <footer role="note" style={{maxWidth:1100,margin:"8px auto 0",padding:"14px 16px 22px",fontSize:11,lineHeight:1.6,color:"#8fa1b8",textAlign:"center",borderTop:"1px solid rgba(148,163,184,.12)"}}>
+        {source?.simulated
+          ? "Prices on this site come from a simulated market, not the real NSE. "
+          : "Prices may be delayed and are for practice only. "}
+        No real money is traded, and nothing here is investment advice.
+      </footer>
+
       {selectedTicker && (
         <StockDetail ticker={selectedTicker} onClose={() => setSelectedTicker(null)} />
       )}

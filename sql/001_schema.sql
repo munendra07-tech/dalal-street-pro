@@ -12,7 +12,7 @@ CREATE OR REPLACE FUNCTION app_now() RETURNS timestamp
 CREATE OR REPLACE FUNCTION app_today() RETURNS date
     LANGUAGE sql STABLE AS $$ SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date $$;
 
--- Keeps updated_at current on every UPDATE (MySQL's ON UPDATE CURRENT_TIMESTAMP).
+-- Keeps updated_at current on every UPDATE.
 CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger
     LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at := app_now(); RETURN NEW; END $$;
 
