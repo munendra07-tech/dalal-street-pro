@@ -1,5 +1,6 @@
 import os
 import logging
+from datetime import datetime, time, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -26,6 +27,21 @@ def _clean_auth_tables():
 
     query("DELETE FROM refresh_tokens WHERE expires_at < app_now() - INTERVAL '7 days'")
     query("DELETE FROM auth_events WHERE created_at < app_now() - INTERVAL '90 days'")
+
+
+SIP_RUN_TIME = time(9, 20)
+
+
+def sip_catch_up_due(now: datetime) -> bool:
+    """Should a freshly started server run the SIPs once, straight away?
+
+    The SIP jobs live in this process. On a host that sleeps when idle (Render's
+    free plan), a run time that passes while asleep is simply lost, so on start
+    we run once if today's 9:20 run time has already passed on a weekday. It's
+    safe to repeat: each instalment is claimed before it's bought. Before 9:20,
+    or at weekends, the cron jobs below handle it.
+    """
+    return now.weekday() < 5 and now.time() >= SIP_RUN_TIME
 
 
 def start_scheduler():
@@ -55,9 +71,19 @@ def start_scheduler():
     _scheduler.add_job(_clean_auth_tables, "cron", hour=1, minute=0, id="clean_auth_tables")
 
     # SIP instalments: after the open, and again after the close to catch anything missed.
+    # A run that is late (the process was busy or just woke up) still counts for 2 hours.
+    from app.providers.base import now_ist
     from app.services.sips import run_due_sips
-    _scheduler.add_job(run_due_sips, "cron", day_of_week="mon-fri", hour=9, minute=20, id="run_sips_open")
-    _scheduler.add_job(run_due_sips, "cron", day_of_week="mon-fri", hour=15, minute=35, id="run_sips_close")
+    late_ok = {"misfire_grace_time": 2 * 3600, "coalesce": True}
+    _scheduler.add_job(run_due_sips, "cron", day_of_week="mon-fri", hour=9, minute=20, id="run_sips_open", **late_ok)
+    _scheduler.add_job(run_due_sips, "cron", day_of_week="mon-fri", hour=15, minute=35, id="run_sips_close", **late_ok)
+
+    now = now_ist()
+    if sip_catch_up_due(now):
+        # In the background, a moment after start, so the server answers first.
+        _scheduler.add_job(run_due_sips, "date", run_date=now + timedelta(seconds=30),
+                           id="run_sips_catch_up")
+        logger.info("SIP catch-up run scheduled for 30 seconds after start")
 
     _scheduler.start()
 
