@@ -6,14 +6,20 @@
 # would use ~744 hours, so this only covers (India time, UTC+5:30):
 #   08:30-22:20  visitors, SIP runs (09:20, 15:35), price sync (18:00)
 #   00:20-01:20  nightly demo reset (00:30) and auth clean-up (01:00)
-# That is about 470 hours a month. GitHub may start scheduled runs late.
+# That is about 470 hours a month.
+#
+# GitHub starts scheduled runs late, and drops some when it is busy, most
+# often at the top of the hour, so the pings use minute 7, 17, ... 57. Even
+# so they are best effort: the API also runs a missed SIP instalment when it
+# wakes up (app/scheduler.py). For pings you can rely on, use an external
+# uptime monitor on /health instead of (or as well as) this workflow.
 name: Keep API awake
 
 on:
   schedule:
-    - cron: "*/10 3-16 * * *"   # 08:30-22:20 IST
-    - cron: "50 18 * * *"       # 00:20 IST
-    - cron: "*/10 19 * * *"     # 00:30-01:20 IST
+    - cron: "7-57/10 3-16 * * *"   # 08:37-22:27 IST
+    - cron: "57 18 * * *"          # 00:27 IST, just before the 00:30 demo reset
+    - cron: "7-57/10 19 * * *"     # 00:37-01:27 IST (01:00 auth clean-up)
   workflow_dispatch:
 
 permissions: {}
