@@ -157,6 +157,32 @@ def test_old_financial_year_uses_1_lakh_exemption_and_10_percent():
     assert s["2023-24"]["ltcg_tax"] == D("5000.00")
 
 
+def test_fy_2024_25_sale_before_cutover_gets_1_25_lakh_exemption():
+    # The Rs 1,25,000 limit covers the whole of FY 2024-25, even sales before
+    # 23 July 2024 (taxed at the old 10%). Under a Rs 1,00,000 limit this would
+    # owe Rs 2,000.
+    s = _tax([buy("TCS", 1000, 100, date(2023, 1, 2)), sell("TCS", 1000, 220, date(2024, 6, 3))])
+    fy = s["2024-25"]
+    assert fy["ltcg_exemption_used"] == D("120000.00")
+    assert fy["ltcg_tax"] == D("0.00")
+
+
+def test_fy_2024_25_shares_one_exemption_across_the_cutover():
+    # 1,00,000 sold before 23 July (10%) + 1,00,000 after (12.5%), one Rs 1,25,000
+    # limit for the year, used first on the gain taxed at 12.5%:
+    # the other 25,000 of it covers part of the old-rate gain, so 75,000 x 10% = 7,500.
+    s = _tax([
+        buy("TCS", 1000, 100, date(2023, 1, 2)),
+        buy("INFY", 1000, 100, date(2023, 1, 2)),
+        sell("TCS", 1000, 200, date(2024, 6, 3)),   # LTCG 1,00,000, old rate
+        sell("INFY", 1000, 200, date(2024, 9, 2)),  # LTCG 1,00,000, new rate
+    ])
+    fy = s["2024-25"]
+    assert fy["ltcg_exemption_used"] == D("125000.00")
+    assert fy["taxable_ltcg"] == D("75000.00")
+    assert fy["ltcg_tax"] == D("7500.00")
+
+
 def test_exemption_is_shared_across_stocks_in_a_year():
     s = _tax([
         buy("TCS", 1000, 100, date(2024, 1, 1)),
