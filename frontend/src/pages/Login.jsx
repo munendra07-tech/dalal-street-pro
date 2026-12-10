@@ -20,10 +20,10 @@ function passwordChecks(pw, username, email) {
 const USERNAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.]{2,29}$/;
 const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]+\.[A-Za-z]{2,}$/;
 
-const colors = { bg:"#0a0d14", card:"#111827", line:"#1f2937", field:"#1f2937", fieldLine:"#374151",
+const colors = { bg:"#04060d", card:"rgba(17,24,39,.82)", line:"#1f2937", field:"#1f2937", fieldLine:"#374151",
   text:"#f9fafb", muted:"#9ca3af", faint:"#6b7280", accent:"#6366f1", bad:"#f87171", good:"#34d399" };
 
-export default function Login({ onLogin, notice }) {
+export default function Login({ onLogin, notice, onBack }) {
   const [mode, setMode] = useState("login");
   const [f, setF] = useState({ username:"", email:"", password:"", confirm:"", phone:"", risk_profile:"MODERATE" });
   const [touched, setTouched] = useState({});
@@ -106,10 +106,11 @@ export default function Login({ onLogin, notice }) {
   );
 
   return (
-    <main style={{minHeight:"100vh",background:colors.bg,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"system-ui",padding:16}}>
-      <div style={{background:colors.card,border:`1px solid ${colors.line}`,borderRadius:16,padding:32,width:"100%",maxWidth:380,boxShadow:"0 25px 60px rgba(0,0,0,.6)"}}>
+    <main style={{minHeight:"100vh",background:"radial-gradient(900px 500px at 80% 0%,rgba(34,211,238,.12),transparent 60%),radial-gradient(800px 500px at 0% 80%,rgba(129,140,248,.12),transparent 60%),"+colors.bg,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"Inter,system-ui,sans-serif",padding:16}}>
+      {onBack && <button type="button" onClick={onBack} style={{alignSelf:"center",width:"100%",maxWidth:380,minHeight:44,marginBottom:8,background:"none",border:"none",color:"#93c5fd",fontSize:13,cursor:"pointer",textAlign:"left",padding:0}}>← Back to the 3D market</button>}
+      <div style={{background:colors.card,border:"1px solid rgba(148,163,184,.18)",borderRadius:20,padding:32,width:"100%",maxWidth:380,boxShadow:"0 30px 80px rgba(0,0,0,.6)",backdropFilter:"blur(14px)"}}>
         <div aria-hidden="true" style={{fontSize:32,marginBottom:8}}>📈</div>
-        <h1 style={{fontSize:22,fontWeight:600,color:colors.text,margin:"0 0 4px"}}>Dalal Street Pro</h1>
+        <h1 style={{fontSize:24,fontWeight:700,fontFamily:"'Space Grotesk',Inter,sans-serif",color:colors.text,margin:"0 0 4px"}}>Dalal Street Pro</h1>
         <div style={{fontSize:13,color:colors.faint,marginBottom:20}}>Portfolio tracker for Indian stocks · demo</div>
 
         {notice && <div role="status" style={{marginBottom:16,padding:"8px 12px",borderRadius:8,background:"rgba(99,102,241,.12)",color:"#c7d2fe",fontSize:12}}>{notice}</div>}
@@ -196,7 +197,7 @@ export default function Login({ onLogin, notice }) {
           </div>
 
           <button type="submit" disabled={loading}
-            style={{width:"100%",padding:12,marginTop:16,background:"linear-gradient(135deg,#6366f1,#8b5cf6)",border:"none",borderRadius:8,color:"#fff",fontWeight:600,fontSize:14,cursor:loading?"wait":"pointer",opacity:loading?.7:1}}>
+            style={{width:"100%",padding:12,marginTop:16,background:"linear-gradient(135deg,#22d3ee,#818cf8)",border:"none",borderRadius:10,color:"#04060d",fontWeight:600,fontSize:14,cursor:loading?"wait":"pointer",opacity:loading?.7:1}}>
             {loading ? "Please wait..." : isRegister ? "Create account" : "Sign in"}
           </button>
         </form>

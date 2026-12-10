@@ -4,6 +4,7 @@ import StockDetail from "../components/StockDetail";
 import ResearchNotice from "../components/ResearchNotice";
 import AccountPanel from "../components/AccountPanel";
 import SipVsLumpSum from "../components/SipVsLumpSum";
+import PortfolioSkyline from "../components/PortfolioSkyline";
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 const COLORS = ["#6366f1","#10b981","#f59e0b","#ef4444","#8b5cf6","#06b6d4","#f97316","#84cc16"];
@@ -11,27 +12,51 @@ const g = v => ({ color: parseFloat(v) >= 0 ? "#10b981" : "#ef4444" });
 const fmt = n => parseFloat(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const S = {
-  app:   { minHeight:"100vh", background:"#0a0d14", color:"#f9fafb", fontFamily:"system-ui,sans-serif" },
-  nav:   { background:"#111827", borderBottom:"1px solid #1f2937", padding:"10px 20px", display:"flex", alignItems:"center", justifyContent:"space-between" },
-  tabs:  { background:"#111827", borderBottom:"1px solid #1f2937", display:"flex", overflowX:"auto", padding:"0 16px" },
-  tab:   { padding:"10px 14px", border:"none", background:"transparent", cursor:"pointer", fontSize:12, fontWeight:500, borderBottom:"2px solid transparent", whiteSpace:"nowrap" },
+  app:   { minHeight:"100vh", background:"radial-gradient(1000px 500px at 85% 0%,rgba(129,140,248,.14),transparent 60%),radial-gradient(800px 400px at 0% 40%,rgba(34,211,238,.08),transparent 60%),#04060d", color:"#f9fafb", fontFamily:"Inter,system-ui,sans-serif" },
+  nav:   { background:"rgba(4,6,13,.75)", backdropFilter:"blur(14px)", borderBottom:"1px solid rgba(148,163,184,.12)", padding:"10px 20px", display:"flex", alignItems:"center", justifyContent:"space-between" },
+  tabs:  { background:"rgba(4,6,13,.6)", borderBottom:"1px solid rgba(148,163,184,.12)", display:"flex", overflowX:"auto", padding:"0 16px" },
+  tab:   { padding:"12px 14px", minHeight:44, border:"none", background:"transparent", cursor:"pointer", fontSize:12, fontWeight:500, borderBottom:"2px solid transparent", whiteSpace:"nowrap" },
   body:  { padding:16 },
-  g4:    { display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10, marginBottom:14 },
-  g3:    { display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:10, marginBottom:12 },
-  g2:    { display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:12 },
-  card:  { background:"#111827", border:"1px solid #1f2937", borderRadius:12, padding:14 },
-  ct:    { fontSize:11, fontWeight:500, color:"#6b7280", textTransform:"uppercase", letterSpacing:".05em", marginBottom:10, display:"flex", alignItems:"center", justifyContent:"space-between" },
-  mv:    { fontSize:20, fontWeight:600 },
-  ml:    { fontSize:11, color:"#6b7280", marginBottom:3 },
+  g4:    { display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))", gap:10, marginBottom:14 },
+  g3:    { display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))", gap:10, marginBottom:12 },
+  g2:    { display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,340px),1fr))", gap:12, marginBottom:12 },
+  card:  { background:"linear-gradient(180deg,rgba(30,41,59,.5),rgba(15,23,42,.35))", border:"1px solid rgba(148,163,184,.15)", borderRadius:16, padding:14, boxShadow:"inset 0 1px 0 rgba(255,255,255,.05)" },
+  ct:    { fontSize:11, fontWeight:500, color:"#8fa1b8", textTransform:"uppercase", letterSpacing:".05em", marginBottom:10, display:"flex", alignItems:"center", justifyContent:"space-between" },
+  mv:    { fontSize:20, fontWeight:600, fontFamily:"'JetBrains Mono',ui-monospace,monospace" },
+  ml:    { fontSize:11, color:"#8fa1b8", marginBottom:3 },
   tbl:   { width:"100%", borderCollapse:"collapse", fontSize:12 },
-  th:    { color:"#6b7280", fontWeight:400, padding:"5px 8px", textAlign:"left", borderBottom:"1px solid #1f2937" },
-  td:    { padding:"7px 8px", borderBottom:"1px solid #0a0d14", color:"#f9fafb" },
+  th:    { color:"#8fa1b8", fontWeight:400, padding:"5px 8px", textAlign:"left", borderBottom:"1px solid #1f2937" },
+  td:    { padding:"8px 8px", borderBottom:"1px solid rgba(148,163,184,.08)", color:"#f9fafb" },
   pill:  { display:"inline-block", fontSize:10, fontWeight:500, padding:"2px 7px", borderRadius:99, background:"#1e1b4b", color:"#a5b4fc" },
   inp:   { width:"100%", padding:"8px 10px", background:"#1f2937", border:"1px solid #374151", borderRadius:8, color:"#f9fafb", fontSize:12, boxSizing:"border-box", marginBottom:8, outline:"none" },
   sel:   { width:"100%", padding:"8px 10px", background:"#1f2937", border:"1px solid #374151", borderRadius:8, color:"#f9fafb", fontSize:12, boxSizing:"border-box", marginBottom:8, appearance:"none" },
   btnG:  { flex:1, padding:"9px", background:"#065f46", border:"none", borderRadius:8, color:"#34d399", fontWeight:600, fontSize:13, cursor:"pointer" },
   btnR:  { flex:1, padding:"9px", background:"#7f1d1d", border:"none", borderRadius:8, color:"#f87171", fontWeight:600, fontSize:13, cursor:"pointer" },
   btnP:  { width:"100%", padding:"9px", background:"#4338ca", border:"none", borderRadius:8, color:"#c7d2fe", fontWeight:500, fontSize:13, cursor:"pointer" },
+};
+
+const CHARGE_PARTS = [["STT","stt","#fbbf24"],["Stamp duty","stamp","#f472b6"],["Exchange","exchange","#38bdf8"],["GST","gst","#a78bfa"],["SEBI fee","sebi","#2af5b0"],["DP charge","dp","#fb923c"],["Brokerage","brokerage","#64748b"]];
+
+// Every charge on the order, as a coloured bar and a list, always visible.
+const ChargesBar = ({ preview }) => {
+  const total = preview.total_charges || 0;
+  return (
+    <div style={{margin:"8px 0"}}>
+      <div style={{display:"flex",justifyContent:"space-between"}}><span>Charges</span><span style={{color:"#fcd34d"}}>₹{total.toFixed(2)}</span></div>
+      <div aria-hidden="true" style={{display:"flex",height:8,borderRadius:4,overflow:"hidden",margin:"6px 0",background:"rgba(148,163,184,.12)"}}>
+        {CHARGE_PARTS.map(([,k,c]) => <div key={k} style={{width: total ? `${preview.charges[k]/total*100}%` : 0, background:c}} />)}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:"2px 14px"}}>
+        {CHARGE_PARTS.map(([l,k,c]) => (
+          <div key={k} style={{display:"flex",justifyContent:"space-between",gap:6}}>
+            <span style={{display:"flex",alignItems:"center",gap:5}}><i style={{width:7,height:7,borderRadius:2,background:c,display:"inline-block"}} />{l}</span>
+            <span>₹{preview.charges[k].toFixed(2)}</span>
+          </div>
+        ))}
+      </div>
+      <div style={{fontSize:10,color:"#8fa1b8",marginTop:4}}>Rates as of {preview.rates_as_of}</div>
+    </div>
+  );
 };
 
 const Met = ({ label, value, color }) => (
@@ -249,8 +274,8 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
       <div style={S.tabs}>
         {TABS.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} style={{
-            ...S.tab, color: tab===t.id ? "#6366f1" : "#6b7280",
-            borderBottomColor: tab===t.id ? "#6366f1" : "transparent"
+            ...S.tab, color: tab===t.id ? "#f8fafc" : "#9fb0c6",
+            borderBottomColor: tab===t.id ? "#38bdf8" : "transparent"
           }}>{t.label}</button>
         ))}
       </div>
@@ -283,6 +308,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
             <Met label="Unrealized P&L" value={`${(sum.unrealized_pnl||0)>=0?"+":""}₹${fmt(sum.unrealized_pnl)}`} color={(sum.unrealized_pnl||0)>=0?"#10b981":"#ef4444"} />
             <Met label="Today's P&L" value={`${(sum.day_pnl||0)>=0?"+":""}₹${fmt(sum.day_pnl)}`} color={(sum.day_pnl||0)>=0?"#10b981":"#ef4444"} />
           </div>
+          <PortfolioSkyline holdings={portfolio?.holdings} />
           <Card title={`Holdings (${sum.holdings_count||0})`}>
             <table style={S.tbl}>
               <thead><tr>{["Stock","Exch","Qty","Avg Buy","LTP","Value","P&L","Day P&L","Action"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
@@ -495,13 +521,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
               <div aria-live="polite" style={{fontSize:12,color:"#9ca3af",background:"#0f172a",border:"1px solid #1f2937",borderRadius:8,padding:10,marginBottom:10}}>
                 <div style={{display:"flex",justifyContent:"space-between"}}><span>Market price</span><strong style={{color:"#f9fafb"}}>₹{fmt(preview.price)}</strong></div>
                 <div style={{display:"flex",justifyContent:"space-between"}}><span>Order value</span><span style={{color:"#f9fafb"}}>₹{fmt(preview.value)}</span></div>
-                <details style={{margin:"4px 0"}}>
-                  <summary style={{cursor:"pointer"}}>Charges ₹{preview.total_charges.toFixed(2)}</summary>
-                  {[["Brokerage","brokerage"],["STT","stt"],["Exchange","exchange"],["SEBI fee","sebi"],["Stamp duty","stamp"],["GST","gst"],["DP charge","dp"]].map(([l,k])=>(
-                    <div key={k} style={{display:"flex",justifyContent:"space-between",paddingLeft:12}}><span>{l}</span><span>₹{preview.charges[k].toFixed(2)}</span></div>
-                  ))}
-                  <div style={{fontSize:10,color:"#6b7280",paddingLeft:12,marginTop:2}}>Rates as of {preview.rates_as_of}</div>
-                </details>
+                <ChargesBar preview={preview} />
                 <div style={{display:"flex",justifyContent:"space-between",borderTop:"1px solid #1f2937",paddingTop:4}}>
                   <span>{tradeSide==="BUY"?"You pay":"You receive"}</span><strong style={{color:"#f9fafb"}}>₹{fmt(preview.net_amount)}</strong>
                 </div>

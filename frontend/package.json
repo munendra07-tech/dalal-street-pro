@@ -1,7 +1,22 @@
 {
   "name": "dalal-street-pro",
   "version": "2.0.0",
-  "scripts": { "dev": "vite", "build": "vite build" },
-  "dependencies": { "react": "^18.2.0", "react-dom": "^18.2.0", "recharts": "^2.12.0" },
-  "devDependencies": { "@vitejs/plugin-react": "^4.2.0", "vite": "^5.2.0" }
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "@react-three/fiber": "^8.17.10",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "recharts": "^2.12.0",
+    "three": "^0.169.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.2.0",
+    "vite": "^5.2.0"
+  }
 }
