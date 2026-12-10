@@ -4,14 +4,16 @@ COUNT/MAX from the DB -- if a sync job has never run, the response says
 so explicitly rather than showing a plausible-looking zero.
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from app.database import query
+from app.security import get_current_user
 
 router = APIRouter(prefix="/admin/data-health", tags=["Data Health"])
 
 
+# Signed-in users only: job names, timings and failure counts are not for the open internet.
 @router.get("/")
-def data_health():
+def data_health(user: dict = Depends(get_current_user)):
     stocks_total = query("SELECT COUNT(*) AS n FROM stocks WHERE active = TRUE", fetch=True)[0]["n"]
 
     updated_today = query(

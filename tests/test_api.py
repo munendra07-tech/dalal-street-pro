@@ -88,3 +88,7 @@ def test_protected_route_without_token():
 def test_protected_route_bad_token():
     r = TestClient(app).get("/watchlist/", headers={"Authorization": "Bearer bad_token"})
     assert r.status_code == 401
+
+
+def test_data_health_needs_sign_in():
+    assert client.get("/admin/data-health/").status_code == 401

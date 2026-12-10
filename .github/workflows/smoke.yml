@@ -52,4 +52,5 @@ jobs:
           check /api/auth/me             401
           check /api/watchlist/          401
           check /api/alerts/             401
+          check /api/admin/data-health/  401
           exit $fail
