@@ -44,6 +44,36 @@ def sip_catch_up_due(now: datetime) -> bool:
     return now.weekday() < 5 and now.time() >= SIP_RUN_TIME
 
 
+PRICE_SYNC_TIME = time(18, 0)
+
+
+def last_price_sync_time(now: datetime) -> datetime:
+    """The most recent 18:00 IST at or before `now`, as a plain IST time (like the database's)."""
+    day = now.date() if now.time() >= PRICE_SYNC_TIME else now.date() - timedelta(days=1)
+    return datetime.combine(day, PRICE_SYNC_TIME)
+
+
+def price_sync_missed(now: datetime) -> bool:
+    """Has the 18:00 daily price sync been missed (for example, the server was asleep)?
+
+    True when no sync_daily_prices run has succeeded since the most recent 18:00.
+    Running it again is safe: the bars are upserted.
+    """
+    from app.database import query
+
+    rows = query(
+        """
+        SELECT 1 FROM data_sync_log
+        WHERE job_name = 'sync_daily_prices' AND status IN ('SUCCESS','PARTIAL')
+          AND started_at >= %s
+        LIMIT 1
+        """,
+        (last_price_sync_time(now),),
+        fetch=True,
+    )
+    return not rows
+
+
 def start_scheduler():
     global _scheduler
 
@@ -64,7 +94,8 @@ def start_scheduler():
     _scheduler.add_job(snapshot_market_regime, "interval", hours=4, id="snapshot_market_regime")
 
     # Daily after market close
-    _scheduler.add_job(sync_daily_prices, "cron", hour=18, minute=0, id="sync_daily_prices")
+    _scheduler.add_job(sync_daily_prices, "cron", hour=18, minute=0, id="sync_daily_prices",
+                       misfire_grace_time=2 * 3600, coalesce=True)
 
     # Every night, put the guest demo accounts back to their starting state.
     _scheduler.add_job(_reset_demo_accounts, "cron", hour=0, minute=30, id="reset_demo_accounts")
@@ -84,6 +115,14 @@ def start_scheduler():
         _scheduler.add_job(run_due_sips, "date", run_date=now + timedelta(seconds=30),
                            id="run_sips_catch_up")
         logger.info("SIP catch-up run scheduled for 30 seconds after start")
+
+    try:
+        if price_sync_missed(now):
+            _scheduler.add_job(sync_daily_prices, "date", run_date=now + timedelta(seconds=60),
+                               id="sync_daily_prices_catch_up")
+            logger.info("Daily price sync missed; catch-up run scheduled for 60 seconds after start")
+    except Exception:  # noqa: BLE001 - a failed check must never stop the server starting
+        logger.exception("Could not check whether the daily price sync was missed")
 
     _scheduler.start()
 

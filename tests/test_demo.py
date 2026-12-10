@@ -108,3 +108,32 @@ def test_sip_catch_up_only_after_the_morning_run_on_weekdays():
     assert not sip_catch_up_due(thu.replace(hour=9, minute=19))
     assert not sip_catch_up_due(datetime(2026, 12, 12, 12, 0))  # Saturday
     assert not sip_catch_up_due(datetime(2026, 12, 13, 12, 0))  # Sunday
+
+
+def test_price_sync_catch_up_looks_back_to_the_last_6_pm():
+    from app.scheduler import last_price_sync_time
+
+    # After 18:00 it is today's run; before 18:00, yesterday's.
+    assert last_price_sync_time(datetime(2026, 12, 10, 19, 5)) == datetime(2026, 12, 10, 18, 0)
+    assert last_price_sync_time(datetime(2026, 12, 10, 18, 0)) == datetime(2026, 12, 10, 18, 0)
+    assert last_price_sync_time(datetime(2026, 12, 11, 9, 30)) == datetime(2026, 12, 10, 18, 0)
+    # Monday morning looks back to Sunday 18:00 (the job runs every day).
+    assert last_price_sync_time(datetime(2026, 12, 14, 8, 0)) == datetime(2026, 12, 13, 18, 0)
+
+
+def test_price_sync_missed_asks_for_a_run_since_the_last_6_pm(monkeypatch):
+    import app.database
+    from app.scheduler import price_sync_missed
+
+    seen = {}
+
+    def fake_query(sql, params=None, fetch=False, **kw):
+        seen["since"] = params[0]
+        return seen.get("rows", [])
+
+    monkeypatch.setattr(app.database, "query", fake_query)
+    now = datetime(2026, 12, 11, 9, 30)
+    assert price_sync_missed(now) is True
+    assert seen["since"] == datetime(2026, 12, 10, 18, 0)
+    seen["rows"] = [{"?column?": 1}]
+    assert price_sync_missed(now) is False
