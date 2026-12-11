@@ -14,9 +14,10 @@
 
 ### 🎬 Demo video (51 seconds, with sound)
 
-<!-- To add the video: edit this file on GitHub, put the cursor on the empty line below this comment,
-     and drag dalal-street-pro-demo-v2.mp4 into the editor. GitHub uploads it and puts a link there
-     that plays as a video on this page. Then delete this comment and commit. -->
+
+
+https://github.com/user-attachments/assets/cc8c8e3e-2b94-4983-bc10-dfe6a90dd0c3
+
 
 *A narrated tour: the 3D market city, the demo portfolio, every charge shown before you buy, SIP vs lump sum, and P&L and tax. Simulated prices, no real money, not investment advice.*
 
