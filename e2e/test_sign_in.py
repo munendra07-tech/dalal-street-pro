@@ -1,6 +1,6 @@
 from playwright.sync_api import Page, expect
 
-from conftest import open_login
+from helpers import open_login
 
 
 def test_empty_form_asks_for_username_and_password(page: Page):

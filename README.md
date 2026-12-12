@@ -112,7 +112,7 @@ playwright install chromium
 pytest e2e
 ```
 
-GitHub Actions runs everything except the browser tests on every push: the unit tests, the migrations (twice, to prove they're repeatable), all 180 tests against PostgreSQL 16, the frontend build, and the full Docker stack.
+GitHub Actions runs everything on every push: the unit tests, the migrations (twice, to prove they're repeatable), all 180 tests against PostgreSQL 16, the frontend build, the browser tests, and the full Docker stack.
 
 ## Deploying
 
