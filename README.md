@@ -102,7 +102,17 @@ pytest tests/test_tax.py tests/test_providers.py tests/test_demo.py tests/test_m
 pytest                                                                                   # all 180, needs the database
 ```
 
-GitHub Actions runs everything on every push: the unit tests, the migrations (twice, to prove they're repeatable), all 180 tests against PostgreSQL 16, the frontend build, and the full Docker stack.
+#### Browser tests (Playwright)
+
+Seven tests in `e2e/` drive the real site: signing in and out, the demo account, buying a share, and refusing orders you can't afford or don't own. Start the API and the site against a throwaway database (the tests create an account and place trades), then:
+
+```bash
+pip install -r requirements-e2e.txt
+playwright install chromium
+pytest e2e
+```
+
+GitHub Actions runs everything except the browser tests on every push: the unit tests, the migrations (twice, to prove they're repeatable), all 180 tests against PostgreSQL 16, the frontend build, and the full Docker stack.
 
 ## Deploying
 
