@@ -7,3 +7,4 @@ dist/
 fyersApi.log
 fyersRequests.log
 .pytest_cache/
+test-results/
