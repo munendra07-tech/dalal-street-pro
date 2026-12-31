@@ -1,4 +1,4 @@
- import { useState, useEffect } from "react";
+ import { useState, useEffect, useRef } from "react";
 import { api } from "../services/api";
 import StockDetail from "../components/StockDetail";
 import ResearchNotice from "../components/ResearchNotice";
@@ -9,6 +9,8 @@ import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tool
 
 const COLORS = ["#6366f1","#10b981","#f59e0b","#ef4444","#8b5cf6","#06b6d4","#f97316","#84cc16"];
 const g = v => ({ color: parseFloat(v) >= 0 ? "#10b981" : "#ef4444" });
+const newOrderId = () => (globalThis.crypto?.randomUUID?.() ??
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 const fmt = n => parseFloat(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const S = {
@@ -92,6 +94,9 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
   const [msg, setMsg] = useState("");
   const [tradeForm, setTradeForm] = useState({ ticker:"RELIANCE", trade_type:"BUY", product_type:"CNC", order_type:"MARKET", quantity:"", price:"" });
   const [tradeSide, setTradeSide] = useState("BUY");
+  // One id per order, kept for retries, so an order sent again is never placed twice.
+  const orderId = useRef(null);
+  const [placing, setPlacing] = useState(false);
   const [alertForm, setAlertForm] = useState({ ticker:"", alert_type:"PRICE_ABOVE", target_value:"", notify_via:"APP", is_recurring:false });
   const [sipForm, setSipForm] = useState({ ticker:"", amount:"", frequency:"MONTHLY", start_date:"" });
   const [liveTicker, setLiveTicker] = useState("RELIANCE");
@@ -147,16 +152,31 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
     api.benchmark(pid).then(setBenchmark).catch(() => {});
   };
 
+  // A changed order is a new order, so it gets a new id.
+  useEffect(() => { orderId.current = null; },
+    [tradeForm.ticker, tradeForm.quantity, tradeForm.product_type, tradeForm.order_type, tradeForm.price, tradeSide]);
+
   const doTrade = async (type) => {
+    if (placing) return;
+    setPlacing(true);
+    if (!orderId.current) orderId.current = newOrderId();
     try {
       const body = { ticker: tradeForm.ticker, trade_type: type, product_type: tradeForm.product_type,
-                     order_type: tradeForm.order_type, quantity: parseInt(tradeForm.quantity, 10) };
+                     order_type: tradeForm.order_type, quantity: parseInt(tradeForm.quantity, 10),
+                     client_order_id: orderId.current };
       if (tradeForm.order_type === "LIMIT") body.price = +tradeForm.price;
       const fill = await api.executeTrade(pid, body);
+      orderId.current = null;
       setCash(fill.cash_after);
       flash(`✅ ${fill.message} · charges ₹${fill.total_charges.toFixed(2)}`);
       refreshAfterTrade();
-    } catch(e) { flash("❌ " + e.message); }
+    } catch(e) {
+      // A clear "no" from the server: the next try is a new order. No answer, or a server error:
+      // the order may have gone through, so a retry keeps the same id and can't place it twice.
+      if (e.status >= 400 && e.status < 500) orderId.current = null;
+      flash("❌ " + e.message);
+      if (!(e.status >= 400 && e.status < 500)) refreshAfterTrade();
+    } finally { setPlacing(false); }
   };
 
   const doAlert = async () => {
@@ -530,7 +550,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
               </div>
             )}
             <button style={tradeSide==="BUY"?S.btnG:S.btnR} onClick={()=>doTrade(tradeSide)}
-              disabled={!preview || (tradeSide==="BUY" && preview.net_amount > cash)}>
+              disabled={placing || !preview || (tradeSide==="BUY" && preview.net_amount > cash)}>
               {tradeSide==="BUY"?"Buy":"Sell"} {tradeForm.quantity||""} {tradeForm.ticker}
             </button>
           </Card>

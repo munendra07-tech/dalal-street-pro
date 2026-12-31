@@ -31,6 +31,8 @@ class TradeRequest(BaseModel):
     # Only used as the limit for LIMIT orders. Market orders fill at the live price.
     price: Optional[float] = Field(default=None, gt=0, le=10_000_000)
     notes: Optional[str] = Field(default=None, max_length=500)
+    # Your own id for this order, reused on every retry: an order sent again is never placed twice.
+    client_order_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 class SIPRequest(BaseModel):
     ticker: str = Field(pattern=TICKER)
@@ -95,6 +97,7 @@ def execute_trade(portfolio_id: int, trade: TradeRequest, user: dict = Depends(g
             user_id=user["user_id"], portfolio_id=portfolio_id, ticker=trade.ticker, side=trade.trade_type,
             quantity=trade.quantity, market_price=_market_price(trade.ticker), product=trade.product_type,
             order_type=trade.order_type, limit_price=trade.price, notes=trade.notes,
+            client_order_id=trade.client_order_id,
         )
     except TradeError as e:
         raise HTTPException(e.status, str(e))
