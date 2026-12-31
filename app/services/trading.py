@@ -18,6 +18,8 @@ Rules (paper trading, but behaving like a broker):
   The check runs after the cash row is locked, so retries sent at the same time
   wait for each other and only one is placed. A refused order saves nothing, so
   its id can be tried again.
+* A buy must fit the user's spending limits (app/services/limits.py), checked
+  under the same lock. A repeat of a placed order still gets its first result.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.database import transaction
+from app.services import limits
 from app.services.charges import compute_charges
 
 
@@ -166,6 +169,10 @@ def place_trade(
 
         if side == "BUY":
             needed = value + charges.total
+            if sip_id is None:  # SIP instalments were set up by the user and don't count
+                over = limits.check_buy(tx, user_id, needed)
+                if over:
+                    raise TradeError(over, 403)
             if needed > cash:
                 raise TradeError(f"Not enough cash: this buy needs ₹{needed:,.2f} including charges, "
                                  f"and you have ₹{cash:,.2f}.")

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
+import SpendingLimits from "./SpendingLimits";
 
 const PASSWORD_MIN = 10;
 const meetsRules = (pw, username) => {
@@ -52,7 +53,7 @@ export default function AccountPanel({ user, onClose, onSignedOut }) {
     <div role="presentation" onClick={onClose}
       style={{position:"fixed",inset:0,background:"rgba(0,0,0,.6)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:50,padding:16}}>
       <div role="dialog" aria-modal="true" aria-labelledby="account-title" onClick={e => e.stopPropagation()}
-        style={{background:"#111827",border:"1px solid #1f2937",borderRadius:14,padding:24,width:"100%",maxWidth:400,color:"#f9fafb",fontFamily:"system-ui"}}>
+        style={{background:"#111827",border:"1px solid #1f2937",borderRadius:14,padding:24,width:"100%",maxWidth:400,maxHeight:"90vh",overflowY:"auto",color:"#f9fafb",fontFamily:"system-ui"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
           <h2 id="account-title" style={{fontSize:16,margin:0}}>Account & security</h2>
           <button onClick={onClose} aria-label="Close" style={{background:"none",border:"none",color:"#9ca3af",fontSize:18,cursor:"pointer"}}>×</button>
@@ -96,6 +97,8 @@ export default function AccountPanel({ user, onClose, onSignedOut }) {
             </button>
           </div>
         </>}
+
+        <SpendingLimits demo={user.demo} inp={inp} label={label} />
 
         <div aria-live="polite">
           {msg.text && <div role={msg.kind === "bad" ? "alert" : "status"} style={{marginTop:14,fontSize:12,color:msg.kind === "ok" ? "#34d399" : "#f87171"}}>

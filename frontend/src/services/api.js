@@ -102,6 +102,8 @@ export const api = {
   changePassword: (current_password, new_password) =>
     req("/auth/change-password", { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
   dataSource: () => req("/live/test"),
+  getLimits: () => req("/account/limits"),
+  setLimits: d => req("/account/limits", { method: "PUT", body: JSON.stringify(d) }),
   register: d => req("/auth/register", { method: "POST", body: JSON.stringify(d) }),
   login: (u, p) => req("/auth/login", { method: "POST", body: new URLSearchParams({ username: u, password: p }) }),
   getStocks: (p = {}) => req(`/stocks/?${new URLSearchParams(p)}`),
