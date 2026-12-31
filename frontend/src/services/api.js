@@ -102,6 +102,10 @@ export const api = {
   changePassword: (current_password, new_password) =>
     req("/auth/change-password", { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
   dataSource: () => req("/live/test"),
+  agentStatus: () => req("/agent/status"),
+  agentChat: d => req("/agent/chat", { method: "POST", body: JSON.stringify(d) }),
+  agentConfirm: id => req(`/agent/proposals/${id}/confirm`, { method: "POST" }),
+  agentCancel: id => req(`/agent/proposals/${id}/cancel`, { method: "POST" }),
   getLimits: () => req("/account/limits"),
   setLimits: d => req("/account/limits", { method: "PUT", body: JSON.stringify(d) }),
   register: d => req("/auth/register", { method: "POST", body: JSON.stringify(d) }),
