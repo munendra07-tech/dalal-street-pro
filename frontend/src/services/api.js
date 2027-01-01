@@ -116,6 +116,7 @@ export const api = {
   getPortfolio: id => req(`/portfolio/${id}`),
   executeTrade: (id, d) => req(`/portfolio/${id}/trade`, { method: "POST", body: JSON.stringify(d) }),
   getTrades: id => req(`/portfolio/${id}/trades`),
+  connectionDemoCount: (id, run) => req(`/portfolio/${id}/connection-demo/${run}`),
   getPnl: id => req(`/portfolio/${id}/pnl`),
   createSip: (id, d) => req(`/portfolio/${id}/sip`, { method: "POST", body: JSON.stringify(d) }),
   getSips: id => req(`/portfolio/${id}/sip`),
