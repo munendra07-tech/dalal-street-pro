@@ -12,14 +12,18 @@
 
 **Try it:** open the site and pick a demo account (long-term investor, active trader or SIP investor). No sign-up needed; demo data resets every night. The API runs on a free plan, so if nobody has visited for a while the first load can take about a minute.
 
-### 🎬 Demo video (51 seconds, with sound)
+### 🎬 Demo video (90 seconds, with sound)
 
 
 
-https://github.com/user-attachments/assets/cc8c8e3e-2b94-4983-bc10-dfe6a90dd0c3
 
 
-*A narrated tour: the 3D market city, the demo portfolio, every charge shown before you buy, SIP vs lump sum, and P&L and tax. Simulated prices, no real money, not investment advice.*
+https://github.com/user-attachments/assets/fca32918-e418-4bdc-a699-3922be775d29
+
+
+
+
+*A narrated tour of the live demo: the 3D market city, the demo portfolio, every charge shown before you buy, spending limits, SIP vs lump sum, P&L and tax, the cut-the-connection test, and the AI order assistant. Simulated prices, no real money, not investment advice.*
 
 ![Landing page: 50 NSE stocks as a 3D city, tower height = today's move](docs/screenshots/landing-3d.png)
 *The landing page: every NSE stock is a tower; taller means a bigger move today, green up, red down.*
