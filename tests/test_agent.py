@@ -6,6 +6,7 @@ calling the model; no tool can change limits; the daily cost cap switches it off
 
 Needs the seeded database. Run: pytest tests/test_agent.py -v
 """
+import copy
 import threading
 from types import SimpleNamespace
 
@@ -46,7 +47,7 @@ class FakeModel:
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
 
     def _create(self, **kw):
-        self.calls.append(kw)
+        self.calls.append(copy.deepcopy(kw))  # the caller keeps appending to the same list
         content = self.turns.pop(0)
         stop = "tool_use" if any(b.type == "tool_use" for b in content) else "end_turn"
         return SimpleNamespace(content=content, stop_reason=stop,

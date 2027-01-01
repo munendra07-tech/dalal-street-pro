@@ -144,7 +144,7 @@ class Turn:
 
 def _stock(ticker: str) -> dict:
     t = (ticker or "").strip().upper()
-    rows = query("SELECT stock_id, ticker, company_name FROM stocks WHERE ticker=%s AND active = TRUE", (t,), fetch=True)
+    rows = query("SELECT stock_id, ticker, company FROM stocks WHERE ticker=%s AND active = TRUE", (t,), fetch=True)
     if not rows:
         raise ToolError(f"There is no stock '{t}' in the app.")
     return rows[0]
@@ -178,7 +178,7 @@ def _preview(ticker: str, side: str, quantity: int, product: str) -> dict:
     c = compute_charges(side, product, qty, price)
     value = Decimal(str(qty)) * Decimal(str(price))
     net = value + c.total if side == "BUY" else value - c.total
-    return {"ticker": stock["ticker"], "company": stock["company_name"], "side": side, "quantity": qty,
+    return {"ticker": stock["ticker"], "company": stock["company"], "side": side, "quantity": qty,
             "product": product, "price": price, "value": float(value), "total_charges": float(c.total),
             "net_amount": float(round(net, 2))}
 
@@ -188,7 +188,7 @@ def run_tool(name: str, args: dict, *, user: dict, portfolio_id: int, conversati
     uid = user["user_id"]
     if name == "get_quote":
         s = _stock(args.get("ticker"))
-        return {"ticker": s["ticker"], "company": s["company_name"], "price": _price(s["ticker"]),
+        return {"ticker": s["ticker"], "company": s["company"], "price": _price(s["ticker"]),
                 "note": "simulated price"}
     if name == "get_portfolio":
         cash = query("SELECT balance FROM users WHERE user_id=%s", (uid,), fetch=True)[0]["balance"]
