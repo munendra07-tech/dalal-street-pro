@@ -2,7 +2,15 @@
 
 Needs the seeded database. Run: pytest tests/test_connection_demo.py -v
 """
+import pytest
+
+from app.security import limiter
 from test_trading import account
+
+
+@pytest.fixture(autouse=True)
+def _reset_limits():
+    limiter.reset()  # each test signs up new accounts; keep the sign-up limit out of the way
 
 
 def demo_order(run, order_id=None):
