@@ -2,7 +2,7 @@ import csv
 import io
 from datetime import timedelta
 
-from fastapi import APIRouter, HTTPException, Depends, Query, Response
+from fastapi import APIRouter, HTTPException, Depends, Path, Query, Response
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
 from app.database import query
@@ -112,6 +112,20 @@ def trade_history(portfolio_id: int, user: dict = Depends(get_current_user)):
         "WHERE t.portfolio_id=%s ORDER BY t.traded_at DESC",
         (portfolio_id,), fetch=True
     )
+
+DEMO_RUN = r"^[A-Za-z0-9_-]{8,64}$"
+
+
+@router.get("/{portfolio_id}/connection-demo/{run_id}")
+def connection_demo_count(portfolio_id: int, run_id: str = Path(pattern=DEMO_RUN),
+                          user: dict = Depends(get_current_user)):
+    """How many trades a "cut the connection" demo run really placed, counted in the database.
+    The demo tags its orders with the note 'connection-demo:<run_id>'."""
+    require_portfolio(portfolio_id, user)
+    rows = query("SELECT trade_id FROM trades WHERE portfolio_id=%s AND notes=%s ORDER BY trade_id",
+                 (portfolio_id, f"connection-demo:{run_id}"), fetch=True)
+    return {"run_id": run_id, "trades": len(rows), "trade_ids": [r["trade_id"] for r in rows]}
+
 
 @router.get("/{portfolio_id}/pnl")
 def pnl_report(portfolio_id: int, user: dict = Depends(get_current_user)):
