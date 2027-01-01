@@ -27,3 +27,4 @@ apscheduler==3.10.4
 
 # Optional: live data from your own Fyers account (DATA_PROVIDER=fyers)
 # fyers-apiv3
+anthropic>=2.25,<3

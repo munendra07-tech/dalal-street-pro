@@ -22,6 +22,7 @@ from app.routers import (
     research,
     data_health,
     limits,
+    agent,
 )
 from app.scheduler import start_scheduler, shutdown_scheduler
 from app.security import (
@@ -87,6 +88,7 @@ for r in [
     research.router,
     data_health.router,
     limits.router,
+    agent.router,
 ]:
     app.include_router(r)
 

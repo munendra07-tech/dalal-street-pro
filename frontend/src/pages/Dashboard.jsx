@@ -2,6 +2,7 @@
 import { api } from "../services/api";
 import StockDetail from "../components/StockDetail";
 import ResearchNotice from "../components/ResearchNotice";
+import AgentChat from "../components/AgentChat";
 import AccountPanel from "../components/AccountPanel";
 import SipVsLumpSum from "../components/SipVsLumpSum";
 import PortfolioSkyline from "../components/PortfolioSkyline";
@@ -249,7 +250,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
 
   const TABS = [
     { id:"dashboard", label:"📊 Dashboard" }, { id:"market", label:"🏛️ Market" },
-    { id:"trade", label:"🔄 Trade" }, { id:"sip", label:"📅 SIP" },
+    { id:"trade", label:"🔄 Trade" }, { id:"agent", label:"🤖 Order Assistant (AI)" }, { id:"sip", label:"📅 SIP" },
     { id:"mf", label:"🏦 Mutual Funds" }, { id:"watchlist", label:"⭐ Watchlist" },
     { id:"alerts", label:"🔔 Alerts" }, { id:"ipo", label:"🚀 IPO" },
     { id:"screener", label:"🔍 Screener" }, { id:"ai-screener", label:"🤖 AI Screener (demo)" },
@@ -752,6 +753,9 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
 
         {/* AI RESEARCH ASSISTANT (spec section 34) -- rule-based, routes to real
             app data. Not an LLM. See app/routers/research.py for the design note. */}
+        {tab==="agent" && <Card title="🤖 Order Assistant · practice orders, you confirm">
+          <AgentChat pid={pid} onTraded={refreshAfterTrade} onUseResearch={() => setTab("research")} />
+        </Card>}
         {tab==="research" && <Card title="💬 Research Assistant · research demo">
           <ResearchNotice />
           <div style={{fontSize:11,color:"#6b7280",marginBottom:14,lineHeight:1.5}}>
