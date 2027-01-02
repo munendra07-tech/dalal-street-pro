@@ -7,6 +7,8 @@ can't be probed.
 """
 from __future__ import annotations
 
+import os
+
 from fastapi import Depends, HTTPException
 
 from app.database import query
@@ -33,3 +35,23 @@ def owned_portfolio(portfolio_id: int, user: dict = Depends(get_current_user)) -
 
 def is_demo(user: dict) -> bool:
     return str(user.get("username", "")).startswith(DEMO_PREFIX)
+
+
+def admin_usernames() -> set[str]:
+    """Usernames listed in ADMIN_USERNAMES (comma-separated). Empty means nobody is an admin."""
+    raw = os.getenv("ADMIN_USERNAMES", "")
+    return {u.strip().lower() for u in raw.split(",") if u.strip()}
+
+
+def is_admin(user: dict) -> bool:
+    """A demo guest is never an admin, whatever the setting says."""
+    if is_demo(user):
+        return False
+    return str(user.get("username", "")).lower() in admin_usernames()
+
+
+def require_admin(user: dict = Depends(get_current_user)) -> dict:
+    """Route dependency: 401 when signed out, 403 when signed in but not an admin."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Admins only.")
+    return user

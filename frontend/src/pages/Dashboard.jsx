@@ -229,7 +229,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
     finally { setDataHealthLoading(false); }
   };
   useEffect(() => {
-    if (tab === "data-health" && !dataHealth && !dataHealthLoading) loadDataHealth();
+    if (tab === "data-health" && user.admin && !dataHealth && !dataHealthLoading) loadDataHealth();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -258,7 +258,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
     { id:"research", label:"💬 Research Assistant (demo)" },
     { id:"analytics", label:"📈 Analytics" },
     { id:"pnl", label:"🧾 P&L / Tax" }, { id:"live", label:"📡 Live" },
-    { id:"data-health", label:"🩺 Data Health" },
+    ...(user.admin ? [{ id:"data-health", label:"🩺 Data Health" }] : []),
   ];
 
   const sum = portfolio?.summary || {};
@@ -922,7 +922,7 @@ export default function Dashboard({ user, onLogout, onSignedOut }) {
         </div>}
 
         {/* DATA HEALTH (spec section 39) -- real numbers from data_sync_log, nothing fabricated */}
-        {tab==="data-health" && <Card title="🩺 Data Health" right={
+        {tab==="data-health" && user.admin && <Card title="🩺 Data Health" right={
           <button style={{...S.btnP,width:"auto",padding:"5px 12px",fontSize:11}} onClick={loadDataHealth} disabled={dataHealthLoading}>
             {dataHealthLoading ? "Refreshing…" : "↻ Refresh"}
           </button>
