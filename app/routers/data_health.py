@@ -6,14 +6,14 @@ so explicitly rather than showing a plausible-looking zero.
 
 from fastapi import APIRouter, Depends
 from app.database import query
-from app.security import get_current_user
+from app.authz import require_admin
 
 router = APIRouter(prefix="/admin/data-health", tags=["Data Health"])
 
 
-# Signed-in users only: job names, timings and failure counts are not for the open internet.
+# Admins only (ADMIN_USERNAMES): job names, timings and failure counts are internal.
 @router.get("/")
-def data_health(user: dict = Depends(get_current_user)):
+def data_health(user: dict = Depends(require_admin)):
     stocks_total = query("SELECT COUNT(*) AS n FROM stocks WHERE active = TRUE", fetch=True)[0]["n"]
 
     updated_today = query(

@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field, field_validator
 
-from app.authz import is_demo
+from app.authz import is_admin, is_demo
 from app.database import query
 from app.demo import DEMO_PREFIX, PROFILES, guest_login_enabled, reset_account
 from app.security import (
@@ -96,7 +96,7 @@ def _portfolios(user_id: int) -> list[dict]:
 
 def _session_body(user: dict, session: dict) -> dict:
     return {
-        "user": {**public_user(user), "demo": is_demo(user)},
+        "user": {**public_user(user), "demo": is_demo(user), "admin": is_admin(user)},
         "portfolios": _portfolios(user["user_id"]),
         "csrf_token": session["csrf_token"],
         "expires_in": session["expires_in"],
@@ -241,7 +241,7 @@ def change_password(body: ChangePasswordRequest, request: Request, response: Res
 
 @router.get("/me")
 def me(user: dict = Depends(get_current_user)):
-    return {**public_user(user), "portfolios": _portfolios(user["user_id"]), "demo": is_demo(user)}
+    return {**public_user(user), "portfolios": _portfolios(user["user_id"]), "demo": is_demo(user), "admin": is_admin(user)}
 
 
 @router.get("/guest/profiles")
